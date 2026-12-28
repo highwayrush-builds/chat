@@ -74,7 +74,7 @@ function refreshComposer() {
   el.send.disabled = !canSend();
   el.segOn.setAttribute("aria-pressed", String(online));
   el.segOff.setAttribute("aria-pressed", String(!online));
-  el.sub.textContent = online ? "على النت" : modelReady ? "من غير نت" : "مساعدك على التليفون";
+  el.sub.textContent = online ? "أونلاين" : modelReady ? "أوفلاين" : "مساعدك على التليفون";
   if (!busy) setDot(online || modelReady ? "on" : "");
 }
 
@@ -425,7 +425,7 @@ function looksFactual(t) {
 }
 
 /* ---------- generate ---------- */
-async function generate(text, quote) {
+async function generate(text, quote, useOnline) {
   busy = true; setDot("busy"); refreshComposer();
 
   const aiIndex = history.length;
@@ -440,20 +440,24 @@ async function generate(text, quote) {
   txt.replaceChildren(typing);
   const wait = document.createElement("div");
   wait.className = "waiting";
-  wait.textContent = online ? "بيفكر…" : "";
+  wait.textContent = useOnline ? "بيفكر…" : "";
   wrap.appendChild(wait);
   scrollDown();
 
   let out = "";
   const onDelta = (d) => {
-    out += d;
+    if (!d) return;
+    // a server that re-sends the whole answer at the end must replace, not append
+    if (d.length > 24 && out.endsWith(d)) return;
+    if (out.length > 24 && d.length > out.length && d.startsWith(out)) out = d;
+    else out += d;
     typing.remove();
     txt.textContent = plain(out);
     scrollDown();
   };
 
   try {
-    if (online) {
+    if (useOnline) {
       let attempt = 0;
       for (;;) {
         try { await streamOnline(onlineMessages(text, quote), onDelta); break; }
@@ -500,9 +504,11 @@ async function generate(text, quote) {
 }
 
 /* ---------- send ---------- */
+let inFlight = false;
 async function submit() {
   const text = el.input.value.trim();
-  if (!text || !canSend()) return;
+  if (!text || !canSend() || inFlight) return;
+  const useOnline = online;
 
   if (editIndex !== null) {
     history = history.slice(0, editIndex);
@@ -512,7 +518,8 @@ async function submit() {
     editIndex = null; el.editbar.classList.remove("show");
     el.input.value = ""; el.input.dispatchEvent(new Event("input"));
     render();
-    await generate(text, history[idx] && history[idx].quote);
+    inFlight = true;
+    try { await generate(text, history[idx] && history[idx].quote, useOnline); } finally { inFlight = false; }
     return;
   }
 
@@ -522,7 +529,8 @@ async function submit() {
   save("hist", history);
   el.input.value = ""; el.input.dispatchEvent(new Event("input"));
   render();
-  await generate(text, quote);
+  inFlight = true;
+  try { await generate(text, quote, useOnline); } finally { inFlight = false; }
 }
 
 /* ---------- offline model ---------- */
