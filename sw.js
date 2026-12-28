@@ -1,4 +1,4 @@
-const V = "chat-v13";
+const V = "chat-v14";
 const SHELL = ["./", "./index.html", "./app.js", "./manifest.webmanifest", "./icon-192.png", "./icon-512.png"];
 
 self.addEventListener("install", (e) => {

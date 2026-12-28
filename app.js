@@ -72,7 +72,11 @@ const el = {
 
 let wllama = null, modelReady = false, busy = false;
 let history = store("hist", []);
-let online = store("online", false);
+let online = store("online", null);
+// first open on a phone with a connection starts online: offline mode is a choice, not the default
+if (online === null) online = (typeof navigator === "undefined" || navigator.onLine !== false);
+// capabilities belong to the app, not to the chosen model: these check the device, not the toggle
+const hasNet = () => (typeof navigator === "undefined" || navigator.onLine !== false);
 let replyTo = null;      // {index, text}
 let modelId = store("model", "cf-120b");
 if (!MODELS.some((m) => m.id === modelId)) modelId = "cf-120b";
@@ -563,6 +567,16 @@ function badAnswer(t) {
   return latin > 24 && latin / t.length > 0.12;
 }
 
+// the local 0.6b file sometimes answers an Arabic question with English word salad (a bad download).
+// that must not reach him as an answer.
+function localGarbage(t) {
+  const s = (t || "").trim();
+  if (!s) return true;
+  const latin = (s.match(/[A-Za-z]/g) || []).length;
+  const arabic = (s.match(/[\u0600-\u06FF]/g) || []).length;
+  return latin > 12 && arabic < latin * 0.3;
+}
+
 /* ---------- attachments ---------- */
 function paintPending() {
   const bar = document.getElementById("pendbar");
@@ -614,7 +628,7 @@ async function takeFile(file) {
       pending = { kind: "image", name: file.name, dataUrl: await fileToImage(file) };
     } else if (file.type === "application/pdf" || /\.pdf$/i.test(file.name)) {
       const t = await pdfText(file);
-      if (!t) { flash("مش قادر أقرا الـPDF ده"); return; }
+      if (!t) { flash(hasNet() ? "مش قادر أقرا الـPDF ده" : "مش قادر أقرا PDF من غير نت"); return; }
       pending = { kind: "text", name: file.name, text: t };
     } else {
       const t = (await file.text()).slice(0, 8000);
@@ -637,7 +651,7 @@ async function callWorkerJSON(payload) {
 }
 
 async function visionAnswer(question, dataUrl) {
-  const msgs = [{ role: "system", content: "انت مساعد مصري على تليفون المستخدم. شوف الصورة ورد بالمصري في ٢-٤ جمل. عربي بس." }];
+  const msgs = [{ role: "system", content: "انت مساعد مصري على تليفون المستخدم. شوف الصورة ورد بالمصري في ٢-٤ جمل. عربي بس، وممنوع أي كلمة من لغة تانية." }];
   for (const m of history.slice(-4)) { if (m.role === "note" || !m.content) continue; msgs.push({ role: m.role === "user" ? "user" : "assistant", content: m.content }); }
   msgs.push({ role: "user", content: [
     { type: "text", text: question || "قولي في الصورة دي ايه" },
@@ -663,7 +677,10 @@ function norm(t) {
 function wantsImage(text) {
   const t = norm(text);
   if (!t) return false;
-  if (/(ارسم|ارسملي|ارسم لي|ارسمل|اعمل صور|اعملي صور|صمم|صمملي|تخيل صور|حطلي صور|حط صور|وريني صور|عايز صور|عاوز صور|محتاج صور|عايزه صور)/.test(t)) return true;
+  // any way of asking for a picture, not one fixed sentence
+  const gen = /(ارسم|رسم|صمم|تخيل|حطلي|حط|وريني|اعمل|اعملي|تعمل|تعملي|عايز|عاوز|محتاج|هات|جبلي)/;
+  const pic = /(صور|رسم|لوجو|شعار|ايقونه|خلفيه)/;
+  if (gen.test(t) && pic.test(t)) return true;
   // "فين الصورة" / "مفيش صورة" / "لسه مفيش" only counts as an image ask when a picture was just requested
   if (/(فين|مفيش|لسه|مش شايف|مش باين).{0,12}صور|صور.{0,12}(فين|مفيش|مش)/.test(t)) return Boolean(lastImagePrompt);
   return false;
@@ -819,6 +836,14 @@ async function generate(text, quote, useOnline) {
           if (d) onDelta(d);
         },
       });
+      // a broken local file must not become his answer: answer over the network when there is one
+      if (localGarbage(out)) {
+        out = ""; txt.textContent = "";
+        if (hasNet()) { try { await streamOnline(onlineMessages(text, quote), onDelta); } catch {} }
+        if (!out) out = hasNet()
+          ? "الموديل المحلي مش شغال كويس. جرّب تنزّله تاني من إعدادات الأوفلاين."
+          : "الموديل المحلي مش شغال كويس ومعنديش نت. نزّله تاني من إعدادات الأوفلاين.";
+      }
     } else {
       out = "الموديل مش متنزّل. نزّله من إعدادات الأوفلاين الأول.";
       typing.remove(); txt.textContent = out;
@@ -960,8 +985,8 @@ async function sendAttachment(text) {
   scrollDown();
 
   let out = "";
-  try { out = await visionAnswer(text, p.dataUrl); } catch { out = ""; }
-  if (!out) out = "مش قادر أشوف الصورة دلوقتي. جرّب تاني.";
+  if (hasNet()) { try { out = await visionAnswer(text, p.dataUrl); } catch { out = ""; } }
+  if (!out) out = hasNet() ? "مش قادر أشوف الصورة دلوقتي. جرّب تاني." : "مش قادر أشوف الصورة من غير نت. لو النت رجع، ابعتلي الصورة تاني.";
   history[i] = { role: "assistant", content: plain(out).trim() };
   saveHist();
   busy = false; setDot(online || modelReady ? "on" : ""); refreshComposer();
@@ -973,6 +998,11 @@ async function sendImageRequest(prompt, shown) {
   history.push({ role: "user", content: shown || prompt });
   saveHist(); render();
   el.input.value = ""; el.input.dispatchEvent(new Event("input"));
+  if (!hasNet()) {
+    history.push({ role: "assistant", content: "مش قادر أعمل صورة من غير نت. لو النت رجع، اطلب الصورة تاني وأنا أعملها." });
+    saveHist(); render();
+    return;
+  }
   busy = true; setDot("busy"); refreshComposer();
 
   const i = history.length;
@@ -1029,7 +1059,7 @@ async function submit() {
   if (pending && !inFlight) { await sendAttachment(text); return; }
   if (!text || !canSend()) return;
   const useOnline = online;
-  if (useOnline && wantsImage(text) && !inFlight) {
+  if (wantsImage(text) && !inFlight) {
     const bare = !/(ارسم|اعمل|صمم|تخيل|حط|وريني|عايز|عاوز|محتاج)/.test(norm(text));
     let prompt = text;
     if (bare) {
