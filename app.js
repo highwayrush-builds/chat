@@ -83,6 +83,7 @@ function mountPill() {
     if (online && !navigator.onLine) {
       addRow("ai", "التليفون مش على النت دلوقتي، فالوضع الأونلاين مش هيشتغل.");
     }
+    if (!online && !modelReady) showSetup();
   };
   el.stat.parentNode.insertBefore(pill, el.stat);
 }
