@@ -808,6 +808,11 @@ const mb = document.getElementById("modelbtn");
 if (mb) mb.onclick = openModelSheet;
 const msh = document.getElementById("msheet");
 if (msh) msh.addEventListener("click", (e) => { if (e.target === msh) closeModelSheet(); });
+document.addEventListener("click", (e) => {
+  const sh = document.getElementById("msheet");
+  const btn = document.getElementById("modelbtn");
+  if (sh && sh.classList.contains("show") && !sh.contains(e.target) && btn && !btn.contains(e.target)) closeModelSheet();
+});
 el.send.addEventListener("click", submit);
 $("#replycancel").onclick = cancelReply;
 $("#editcancel").onclick = cancelEdit;
