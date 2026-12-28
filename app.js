@@ -988,6 +988,8 @@ document.addEventListener("click", (e) => {
 });
 const msh = document.getElementById("msheet");
 if (msh) msh.addEventListener("click", (e) => { if (e.target === msh) closeModelSheet(); });
+const jsh = document.getElementById("jsheet");
+if (jsh) jsh.addEventListener("click", (e) => { if (e.target === jsh) closePanelSheet(); });
 document.addEventListener("click", (e) => {
   const sh = document.getElementById("msheet");
   const btn = document.getElementById("modelbtn");
