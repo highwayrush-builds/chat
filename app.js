@@ -12,12 +12,14 @@ const PROVIDERS = [
   {
     id: "pollinations",
     url: "https://text.pollinations.ai/openai",
-    body: (messages) => ({ model: "openai", messages, max_tokens: 220, temperature: 0.85, stream: true }),
+    body: (messages) => ({ model: "openai-fast", messages, max_tokens: 220, temperature: 0.7, stream: true }),
   },
 ];
 
 const SYSTEM_BASE = [
   "انت مساعد مصري على تليفون المستخدم. اتكلم مصري بسيط. اكتب عربي بس، وماتكتبش أي كلمة إنجليزية.",
+  "لو حد سألك انت مين، قول انك مساعد على تليفونه. ممنوع تذكر اسم أي موديل أو شركة أو تقول انك نموذج لغوي.",
+  "ممنوع تبدأ ردك بتعريف بنفسك أو بترحيب، ادخل في الموضوع على طول.",
   "خليك قصير: أقصى رد ٣ جمل إلا لو طلب تفصيل.",
   "لو طلب منك تكتب رسالة، اكتب الرسالة بس، جاهزة للنسخ، من غير أي مقدمة ولا تعليق ولا شرح.",
   "مثال 1:",
@@ -356,6 +358,13 @@ async function regenerate(i) {
   if (lastUser) await generate(lastUser.content);
 }
 
+function badAnswer(t) {
+  if (!t) return false;
+  if (/نيموترون|Nemotron|NVIDIA|نموذج لغوي|large language model/i.test(t)) return true;
+  const latin = (t.match(/[A-Za-z]/g) || []).length;
+  return latin > 24 && latin / t.length > 0.12;
+}
+
 /* ---------- providers ---------- */
 async function streamOnline(messages, onDelta) {
   let lastErr = null;
@@ -415,6 +424,7 @@ function onlineMessages(userText, quote) {
   const msgs = [{ role: "system", content: systemOnline() }];
   for (const m of history.slice(-8)) msgs.push({ role: m.role === "user" ? "user" : "assistant", content: m.content });
   msgs.push({ role: "user", content: quote ? `(ردًا على: ${quote})\n${userText}` : userText });
+  msgs.push({ role: "system", content: "افتكر: عربي مصري بس، ممنوع أي كلمة إنجليزية، وممنوع تعرّف بنفسك أو تذكر اسم موديل." });
   return msgs;
 }
 function localMessages(userText) {
@@ -464,7 +474,7 @@ async function generate(text, quote, useOnline) {
 
   try {
     if (useOnline) {
-      let attempt = 0;
+      let attempt = 0, retried = false;
       for (;;) {
         try { await streamOnline(onlineMessages(text, quote), onDelta); break; }
         catch (e) {
@@ -474,6 +484,10 @@ async function generate(text, quote, useOnline) {
           const w = e && e.wait ? Math.min(e.wait + 1, 46) : Math.min(6 * attempt, 30);
           await countdown(wait, w);
         }
+      }
+      if (!retried && badAnswer(out)) {
+        retried = true; out = ""; txt.textContent = "";
+        try { await streamOnline(onlineMessages(text, quote), onDelta); } catch {}
       }
     } else if (looksFactual(text)) {
       await sleep(220);
@@ -546,7 +560,9 @@ async function submit() {
     queue.push(history.length - 1);
     save("hist", history);
     el.input.value = ""; el.input.dispatchEvent(new Event("input"));
-    render();
+    const qw = bubbleEl(history[history.length - 1], history.length - 1);
+    el.thread.appendChild(qw);
+    scrollDown();
     return;
   }
 
@@ -578,6 +594,17 @@ function modelFileName(url) {
   let h = 0;
   for (let i = 0; i < url.length; i++) h = (h * 31 + url.charCodeAt(i)) | 0;
   return "model-" + Math.abs(h).toString(36) + ".gguf";
+}
+async function findModelFile() {
+  try {
+    const root = await navigator.storage.getDirectory();
+    for await (const [name, handle] of root.entries()) {
+      if (!name.endsWith(".gguf")) continue;
+      const f = await handle.getFile();
+      if (f.size > 200 * 1048576) return f;
+    }
+  } catch {}
+  return null;
 }
 async function dropModelFiles() {
   try {
@@ -659,7 +686,15 @@ async function loadModel(btn, note) {
   try {
     const mod = await import(WLLAMA_URL);
     wllama = new mod.Wllama({ default: WLLAMA_WASM }, { allowOffline: true, parallelDownloads: 4 });
-    let blob = null;
+    let blob = await findModelFile();
+    if (blob) {
+      try {
+        await wllama.loadModel([blob], { n_ctx: 1536 });
+        modelReady = true; save("loaded", true); keepAwake(false);
+        render(); refreshComposer();
+        return;
+      } catch { blob = null; await dropModelFiles(); }
+    }
     for (let attempt = 1; !blob; attempt++) {
       try {
         blob = await resumableDownload(CPU_URL, (f, got, total) =>
@@ -694,10 +729,10 @@ el.input.addEventListener("keydown", (e) => {
 el.send.addEventListener("click", submit);
 $("#replycancel").onclick = cancelReply;
 $("#editcancel").onclick = cancelEdit;
-el.segOn.onclick = () => { online = true; save("online", true); if (!history.length) render(); refreshComposer(); };
+el.segOn.onclick = () => { online = true; save("online", true); render(); refreshComposer(); };
 el.segOff.onclick = () => {
   online = false; save("online", false);
-  if (!modelReady) showSetup(); else if (!history.length) render();
+  if (!modelReady) showSetup(); else render();
   refreshComposer();
 };
 
@@ -705,15 +740,13 @@ el.segOff.onclick = () => {
 (async () => {
   initSettings();
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("./sw.js").catch(() => {});
-  if (store("loaded", false)) {
+  const stored = await findModelFile();
+  if (stored) {
     try {
       const mod = await import(WLLAMA_URL);
       wllama = new mod.Wllama({ default: WLLAMA_WASM }, { allowOffline: true, parallelDownloads: 4 });
-      const root = await navigator.storage.getDirectory();
-      const fh = await root.getFileHandle(modelFileName(CPU_URL));
-      const blob = await fh.getFile();
-      await wllama.loadModel([blob], { n_ctx: 1536 });
-      modelReady = true;
+      await wllama.loadModel([stored], { n_ctx: 1536 });
+      modelReady = true; save("loaded", true);
     } catch { save("loaded", false); }
   }
   render();
