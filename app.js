@@ -125,9 +125,24 @@ async function keepAwake(on) {
   } catch {}
 }
 
+function modelFileName(url) {
+  let h = 0;
+  for (let i = 0; i < url.length; i++) h = (h * 31 + url.charCodeAt(i)) | 0;
+  return "model-" + Math.abs(h).toString(36) + ".gguf";
+}
+
+async function dropModelFiles() {
+  try {
+    const root = await navigator.storage.getDirectory();
+    for await (const [name, handle] of root.entries()) {
+      if (name.endsWith(".gguf")) await root.removeEntry(name).catch(() => {});
+    }
+  } catch {}
+}
+
 async function resumableDownload(url, name, onProgress) {
   const root = await navigator.storage.getDirectory();
-  const fh = await root.getFileHandle(name, { create: true });
+  const fh = await root.getFileHandle(modelFileName(url), { create: true });
   let have = (await fh.getFile()).size;
 
   let res = await fetch(url, { headers: have ? { Range: `bytes=${have}-` } : {} });
@@ -173,10 +188,15 @@ async function loadModel(kind, btn, note) {
     } else {
       const mod = await import(WLLAMA_URL);
       wllama = new mod.Wllama({ default: WLLAMA_WASM }, { allowOffline: true, parallelDownloads: 4 });
-      const blob = await resumableDownload(CPU_URL, "model.gguf", (frac, got, total) =>
+      const blob = await resumableDownload(CPU_URL, "model", (frac, got, total) =>
         progress(frac, `${Math.round(got / 1048576)} / ${Math.round(total / 1048576)} ميجا`)
       );
-      await wllama.loadModel([blob], { n_ctx: 1536 });
+      try {
+        await wllama.loadModel([blob], { n_ctx: 1536 });
+      } catch (loadErr) {
+        await dropModelFiles();          // a half-written or wrong file: clear it so a retry starts clean
+        throw loadErr;
+      }
     }
     store.set("loaded." + kind, true);
     keepAwake(false);
