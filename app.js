@@ -251,7 +251,7 @@ function onlineMessages(userText) {
 }
 
 async function ask(text) {
-  if (!canSend()) return;
+  if (busy || !(online || modelReady)) return;
   const h = document.getElementById("hello");
   if (h) h.remove();
   history.push({ role: "user", content: text });
