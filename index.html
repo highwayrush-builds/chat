@@ -318,7 +318,21 @@
 </div>
 
 <footer>
-  <div class="sheet" id="msheet" role="dialog" aria-modal="true" aria-label="اختار الموديل">
+  <div class="composer">
+    <div class="modelrow"><button class="modelbtn" id="modelbtn" aria-haspopup="dialog"><span id="modelname">الموديل</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button><button class="modelbtn" id="panelbtn" aria-haspopup="dialog"><span id="panellabel">اجتماع</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button></div>
+    <div class="replybar" id="replybar"><span id="replytext"></span><button id="replycancel" aria-label="إلغاء">×</button></div>
+    <div class="editbar" id="editbar">بتعدّل رسالتك… <button id="editcancel">إلغاء</button></div>
+    <div class="inputrow">
+      <div class="field">
+        <textarea id="input" rows="1" placeholder="اكتب هنا…" enterkeyhint="send" autocomplete="off"></textarea>
+        <button id="send" aria-label="ابعت" disabled>
+          <svg viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
+        </button>
+      </div>
+    </div>
+  </div>
+</footer>
+<div class="sheet" id="msheet" role="dialog" aria-modal="true" aria-label="اختار الموديل">
   <div class="sheetpanel">
     <div class="sheetgrip"></div>
     <h3>اختار الموديل</h3>
@@ -334,20 +348,7 @@
     <div class="jfoot"><button class="jbtn" id="jclose">إلغاء</button><button class="jbtn go" id="jstart">ابدأ الاجتماع</button></div>
   </div>
 </div>
-  <div class="composer">
-    <div class="modelrow"><button class="modelbtn" id="modelbtn" aria-haspopup="dialog"><span id="modelname">الموديل</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button><button class="modelbtn" id="panelbtn" aria-haspopup="dialog"><span id="panellabel">اجتماع</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button></div>
-    <div class="replybar" id="replybar"><span id="replytext"></span><button id="replycancel" aria-label="إلغاء">×</button></div>
-    <div class="editbar" id="editbar">بتعدّل رسالتك… <button id="editcancel">إلغاء</button></div>
-    <div class="inputrow">
-      <div class="field">
-        <textarea id="input" rows="1" placeholder="اكتب هنا…" enterkeyhint="send" autocomplete="off"></textarea>
-        <button id="send" aria-label="ابعت" disabled>
-          <svg viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
-        </button>
-      </div>
-    </div>
-  </div>
-</footer>
+
 
 <template id="tpl-setup">
   <div id="setup"><div class="panel">
@@ -360,6 +361,6 @@
   </div></div>
 </template>
 
-<script type="module" src="./app.js?v=30"></script>
+<script type="module" src="./app.js?v=31"></script>
 </body>
 </html>
