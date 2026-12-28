@@ -29,7 +29,7 @@ self.addEventListener("fetch", (e) => {
     if (sameOrigin) {
       // network-first so a new version lands; cache keeps it working offline
       try {
-        const res = await fetch(req);
+        const res = await fetch(req, { cache: "reload" });
         if (res && res.ok) c.put(req, res.clone());
         return res;
       } catch (err) {
