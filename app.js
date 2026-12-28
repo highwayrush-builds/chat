@@ -167,15 +167,20 @@ async function resumableDownload(url, onProgress) {
   await w.seek(have);
   const reader = res.body.getReader();
   let got = have;
+  let last = Date.now();
+  const watchdog = setInterval(() => {
+    if (Date.now() - last > 45000) { try { reader.cancel(); } catch {} }
+  }, 5000);
   try {
     for (;;) {
       const { done, value } = await reader.read();
       if (done) break;
+      last = Date.now();
       await w.write(value);
       got += value.length;
       onProgress(total ? got / total : 0, got, total);
     }
-  } finally { await w.close().catch(() => {}); }
+  } finally { clearInterval(watchdog); await w.close().catch(() => {}); }
   if (total && got !== total) throw new Error("التنزيل وقف قبل الآخر، جرّب تاني وهيكمل من مكانه");
   return fh.getFile();
 }
@@ -188,8 +193,17 @@ async function loadModel(btn, note) {
   try {
     const mod = await import(WLLAMA_URL);
     wllama = new mod.Wllama({ default: WLLAMA_WASM }, { allowOffline: true, parallelDownloads: 4 });
-    const blob = await resumableDownload(CPU_URL, (frac, got, total) =>
-      progress(frac, `${Math.round(got / 1048576)} / ${Math.round(total / 1048576)} ميجا`));
+    let blob = null;
+    for (let attempt = 1; !blob; attempt++) {
+      try {
+        blob = await resumableDownload(CPU_URL, (frac, got, total) =>
+          progress(frac, `${Math.round(got / 1048576)} / ${Math.round(total / 1048576)} ميجا`));
+      } catch (e) {
+        if (attempt >= 4) throw e;                       // resumes from the stored byte on each retry
+        if (note) note.textContent = "النت قطع، بنكمل من مكان ما وقف…";
+        await new Promise((r) => setTimeout(r, 2000));
+      }
+    }
     try {
       await wllama.loadModel([blob], { n_ctx: 1536 });
     } catch (e) { await dropModelFiles(); throw e; }
