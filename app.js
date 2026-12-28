@@ -64,22 +64,126 @@ function refreshComposer() {
   if (!busy) setDot(online || modelReady ? "on" : "");
 }
 
-/* ---------- theme ---------- */
+/* ---------- theme, accent, personality ---------- */
 const SUN = '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M19.1 4.9l-1.4 1.4M6.3 17.7l-1.4 1.4"/>';
 const MOON = '<path d="M21 12.8A8.5 8.5 0 1 1 11.2 3a6.6 6.6 0 0 0 9.8 9.8z"/>';
-function applyTheme(t) {
+
+const ACCENTS = [
+  { id: "terracotta", light: "#C2452D", dark: "#E4603F", softL: "#FBEDE8", softD: "#2A1613" },
+  { id: "teal",       light: "#0F6E6E", dark: "#35B0AC", softL: "#E4F3F2", softD: "#102524" },
+  { id: "indigo",     light: "#3B4FC4", dark: "#8E9BFF", softL: "#EBEEFC", softD: "#171A33" },
+  { id: "olive",      light: "#5C6B1F", dark: "#B7CE5A", softL: "#F0F3E2", softD: "#20240F" },
+  { id: "rose",       light: "#B03A6A", dark: "#F27AA8", softL: "#FCEBF2", softD: "#2C121D" },
+];
+
+const PERSONAS = [
+  { id: "normal",  name: "عادي",   text: "اتكلم مصري بسيط ومحترم، من غير مبالغة." },
+  { id: "happy",   name: "فرحان",  text: "اتكلم بحماس وروح حلوة، وبيّن إنك مبسوط، وحط إيموجي بسيط بين الجمل." },
+  { id: "angry",   name: "عصبي",   text: "اتكلم بلهجة حادة ومباشرة ومتضايقة شوية، من غير إهانة، وخلّي ردودك قصيرة." },
+  { id: "brief",   name: "مختصر",  text: "اختصر جدًا: أقصى حاجة سطرين، من غير مقدمات ولا شرح زيادة." },
+  { id: "teacher", name: "مدرس",   text: "اشرح خطوة بخطوة بأسلوب مدرس صابور، ومع كل خطوة مثال بسيط." },
+];
+
+let themePref = store("theme", "system");     // system | light | dark
+let accentId = store("accent", "terracotta");
+let personaId = store("persona", "normal");
+let personaText = store("personaText", "");
+
+const mq = window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null;
+function effectiveTheme() {
+  if (themePref === "system") return mq && mq.matches ? "dark" : "light";
+  return themePref;
+}
+function luminance(hex) {
+  const n = hex.replace("#", "");
+  const c = [0, 2, 4].map((i) => {
+    const v = parseInt(n.slice(i, i + 2), 16) / 255;
+    return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+  });
+  return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+}
+function applyAccent() {
+  const p = ACCENTS.find((a) => a.id === accentId) || ACCENTS[0];
+  const dark = effectiveTheme() === "dark";
+  const bg = dark ? p.dark : p.light;
+  const soft = dark ? p.softD : p.softL;
+  const ink = luminance(bg) > 0.55 ? "#141210" : "#FFF6F2";   // keep the bubble text readable on any preset
+  const root = document.documentElement.style;
+  root.setProperty("--accent", bg);
+  root.setProperty("--accent-soft", soft);
+  root.setProperty("--accent-ink", ink);
+}
+function applyTheme() {
+  const t = effectiveTheme();
   document.documentElement.dataset.theme = t;
   const meta = document.querySelector('meta[name="theme-color"]');
   if (meta) meta.setAttribute("content", t === "dark" ? "#0B0B0C" : "#FBF9F4");
   const icon = document.getElementById("theme-icon");
   if (icon) icon.innerHTML = t === "dark" ? SUN : MOON;
-  save("theme", t);
+  applyAccent();
+  paintSettings();
+  save("theme", themePref);
 }
-function initTheme() {
-  const t = store("theme", "dark");
-  applyTheme(t);
-  const btn = document.getElementById("theme");
-  if (btn) btn.onclick = () => applyTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark");
+function personaLine() {
+  const custom = (personaText || "").trim();
+  if (custom) return custom;
+  const p = PERSONAS.find((x) => x.id === personaId) || PERSONAS[0];
+  return p.text;
+}
+
+/* ---------- settings panel ---------- */
+function paintSettings() {
+  const seg = document.getElementById("theme-seg");
+  if (seg) seg.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.t === themePref)));
+  const sw = document.getElementById("swatches");
+  if (sw) sw.querySelectorAll(".sw").forEach((b) => {
+    b.setAttribute("aria-pressed", String(b.dataset.a === accentId));
+    const p = ACCENTS.find((x) => x.id === b.dataset.a);
+    b.style.background = effectiveTheme() === "dark" ? p.dark : p.light;
+  });
+  const chips = document.getElementById("persona-chips");
+  if (chips) chips.querySelectorAll(".chip").forEach((b) => {
+    b.setAttribute("aria-pressed", String(!personaText && b.dataset.p === personaId));
+  });
+  const ta = document.getElementById("persona-text");
+  if (ta && ta.value !== personaText) ta.value = personaText;
+}
+function initSettings() {
+  applyTheme();
+
+  const sheet = document.getElementById("sheet");
+  const open = () => { sheet.classList.add("open"); sheet.setAttribute("aria-hidden", "false"); paintSettings(); };
+  const close = () => { sheet.classList.remove("open"); sheet.setAttribute("aria-hidden", "true"); };
+  document.getElementById("settings").onclick = open;
+  document.getElementById("sheet-close").onclick = close;
+
+  document.getElementById("theme-seg").querySelectorAll("button").forEach((b) => {
+    b.onclick = () => { themePref = b.dataset.t; applyTheme(); };
+  });
+  const sw = document.getElementById("swatches");
+  sw.innerHTML = "";
+  ACCENTS.forEach((p) => {
+    const b = document.createElement("button");
+    b.className = "sw"; b.dataset.a = p.id; b.setAttribute("aria-label", p.id);
+    b.onclick = () => { accentId = p.id; save("accent", accentId); applyAccent(); paintSettings(); };
+    sw.appendChild(b);
+  });
+  const chips = document.getElementById("persona-chips");
+  chips.innerHTML = "";
+  PERSONAS.forEach((p) => {
+    const b = document.createElement("button");
+    b.className = "chip"; b.dataset.p = p.id; b.textContent = p.name;
+    b.onclick = () => { personaId = p.id; personaText = ""; save("persona", personaId); save("personaText", ""); paintSettings(); };
+    chips.appendChild(b);
+  });
+  const ta = document.getElementById("persona-text");
+  ta.addEventListener("input", () => { personaText = ta.value; save("personaText", personaText); paintSettings(); });
+
+  document.getElementById("theme").onclick = () => {
+    themePref = effectiveTheme() === "dark" ? "light" : "dark";
+    applyTheme();
+  };
+  if (mq && mq.addEventListener) mq.addEventListener("change", () => { if (themePref === "system") applyTheme(); });
 }
 
 /* ---------- speech ---------- */
@@ -278,13 +382,13 @@ async function streamOnline(messages, onDelta) {
 }
 
 function onlineMessages(userText, quote) {
-  const msgs = [{ role: "system", content: SYSTEM_ONLINE }];
+  const msgs = [{ role: "system", content: SYSTEM_ONLINE + "\nأسلوبك: " + personaLine() }];
   for (const m of history.slice(-8)) msgs.push({ role: m.role === "user" ? "user" : "assistant", content: m.content });
   msgs.push({ role: "user", content: quote ? `(ردًا على: ${quote})\n${userText}` : userText });
   return msgs;
 }
 function localMessages(userText) {
-  const msgs = [{ role: "system", content: SYSTEM_OFFLINE }];
+  const msgs = [{ role: "system", content: SYSTEM_OFFLINE + " " + personaLine() }];
   for (const m of history.slice(-4)) msgs.push({ role: m.role === "user" ? "user" : "assistant", content: m.content });
   msgs.push({ role: "user", content: userText });
   return msgs;
@@ -527,7 +631,7 @@ el.segOff.onclick = () => {
 
 /* ---------- boot ---------- */
 (async () => {
-  initTheme();
+  initSettings();
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("./sw.js").catch(() => {});
   if (store("loaded", false)) {
     try {
