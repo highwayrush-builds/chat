@@ -1,39 +1,37 @@
-// شات — offline chat. Two backends: WebGPU (WebLLM) when the phone has it, WASM/CPU (wllama) otherwise.
+// شات — offline chat. CPU (WASM/llama.cpp) is the default; WebGPU is opt-in with ?gpu=1.
 const CDN = "https://cdn.jsdelivr.net/npm";
 const WEBLLM_URL = `${CDN}/@mlc-ai/web-llm@0.2.89/lib/index.js`;
 const WLLAMA_URL = `${CDN}/@wllama/wllama@4.1.0/esm/index.js`;
 const WLLAMA_WASM = `${CDN}/@wllama/wllama@4.1.0/esm/wasm/wllama.wasm`;
 
 const GPU_MODEL = { id: "gemma3-1b-it-q4f16_1-MLC", label: "Gemma 3 · 1B", size: "~700 ميجا" };
-const CPU_MODEL = { repo: "unsloth/gemma-3-1b-it-GGUF", file: "gemma-3-1b-it-Q4_K_M.gguf", label: "Gemma 3 · 1B (معالج)", size: "~800 ميجا" };
+const CPU_MODEL = { repo: "Qwen/Qwen2.5-0.5B-Instruct-GGUF", file: "qwen2.5-0.5b-instruct-q4_k_m.gguf", label: "Qwen 2.5 · 0.5B", size: "~400 ميجا" };
 
 const SYSTEM = [
-  "انت مساعد شخصي شغال جوه تليفون المستخدم، من غير إنترنت.",
-  "اتكلم مصري بسيط وواضح، واكتب عربي.",
-  "جاوب في أقصر شكل مفيد: من غير مقدمات، ومن غير ما تعيد السؤال.",
-  "لو السؤال محتاج معلومة حديثة من النت، قول له إنك شغال أوفلاين ومش عارفها.",
-  "لو مش متأكد، قول إنك مش متأكد بدل ما تخترع.",
+  "انت مساعد شخصي شغال جوه تليفون المستخدم من غير إنترنت.",
+  "اكتب عربي مصري بسيط وقصير.",
+  "جاوب على طول من غير مقدمات، ولو مش عارف قول مش عارف.",
 ].join(" ");
 
 const $ = (s) => document.querySelector(s);
 const el = { thread: $("#thread"), main: $("#main"), input: $("#input"), send: $("#send"), stat: $("#stat"), dot: $("#dot") };
+
+const params = new URLSearchParams(location.search);
+const wantGPU = params.has("gpu");
 
 let backend = null;      // 'gpu' | 'cpu'
 let engine = null;       // WebLLM engine
 let wllama = null;       // wllama instance
 let busy = false;
 let history = [];
-let totalTok = 0, totalSec = 0;
 
-/* ---------- persistence ---------- */
 const store = {
   get(k, d) { try { const v = localStorage.getItem("chat." + k); return v ? JSON.parse(v) : d; } catch { return d; } },
   set(k, v) { try { localStorage.setItem("chat." + k, JSON.stringify(v)); } catch {} },
 };
 history = store.get("hist", []);
-const loadedBefore = store.get("loaded", false);
 
-/* ---------- ui helpers ---------- */
+/* ---------- ui ---------- */
 function setDot(state) { el.dot.className = state || ""; }
 function scrollDown() { el.main.scrollTop = el.main.scrollHeight; }
 function setStat(text) { el.stat.textContent = text || ""; }
@@ -54,26 +52,41 @@ function addRow(who, text) {
   scrollDown();
   return b;
 }
-
 function renderHistory() {
   el.thread.innerHTML = "";
   for (const m of history) addRow(m.role === "user" ? "user" : "ai", m.content);
 }
 
-/* ---------- setup card ---------- */
-function showSetup(reason) {
+async function hasWebGPU() {
+  if (!("gpu" in navigator)) return false;
+  try { const a = await navigator.gpu.requestAdapter(); return !!a; } catch { return false; }
+}
+
+/* ---------- setup ---------- */
+async function showSetup() {
+  const gpuOk = await hasWebGPU();
+  const useGpu = wantGPU && gpuOk;
   const tpl = document.getElementById("tpl-setup").content.cloneNode(true);
   el.thread.innerHTML = "";
   el.thread.appendChild(tpl);
-  const pick = $("#pick"), note = $("#note"), btn = document.createElement("button");
+  const pick = $("#pick"), note = $("#note");
+  const btn = document.createElement("button");
   btn.className = "btn";
-  btn.textContent = "نزّل الموديل " + (reason.size || "");
+  btn.textContent = "نزّل الموديل " + (useGpu ? GPU_MODEL.size : CPU_MODEL.size);
   pick.appendChild(btn);
-  if (reason.text) note.textContent = reason.text;
-  btn.onclick = () => loadModel(btn, note);
-  setDot("");
-  setStat("");
-  el.input.disabled = false;
+  note.textContent = useGpu
+    ? "هيشتغل على كرت الشاشة (تجريبي)."
+    : "التنزيل مرة واحدة بس، وبعد كده الشات يشتغل من غير نت.";
+  if (gpuOk && !wantGPU) {
+    const alt = document.createElement("button");
+    alt.className = "btn ghost";
+    alt.style.marginTop = "8px";
+    alt.textContent = "جرّب كرت الشاشة بدل المعالج (تجريبي)";
+    alt.onclick = () => { location.search = "?gpu=1"; };
+    pick.appendChild(alt);
+  }
+  btn.onclick = () => loadModel(useGpu ? "gpu" : "cpu", btn, note);
+  setDot(""); setStat("");
 }
 
 function progress(frac, label) {
@@ -84,44 +97,36 @@ function progress(frac, label) {
   if (m && label) m.textContent = label;
 }
 
-/* ---------- backend detection ---------- */
-async function hasWebGPU() {
-  if (!("gpu" in navigator)) return false;
-  try { const a = await navigator.gpu.requestAdapter(); return !!a; } catch { return false; }
-}
-
-/* ---------- model loading ---------- */
-async function loadModel(btn, note) {
+/* ---------- load ---------- */
+async function loadModel(kind, btn, note) {
   btn.disabled = true;
   btn.textContent = "بنزّل…";
-  const gpu = await hasWebGPU();
+  backend = kind;
   try {
-    if (gpu) {
-      backend = "gpu";
+    if (kind === "gpu") {
       const mod = await import(WEBLLM_URL);
       engine = await mod.CreateMLCEngine(GPU_MODEL.id, {
-        initProgressCallback: (p) => progress(p.progress || 0, p.text || ""),
+        initProgressCallback: (p) => progress(p.progress || 0, (p.text || "").slice(0, 60)),
       });
     } else {
-      backend = "cpu";
       const mod = await import(WLLAMA_URL);
       wllama = new mod.Wllama({ default: WLLAMA_WASM }, { allowOffline: true, parallelDownloads: 4 });
       await wllama.loadModelFromHF(
         { repo: CPU_MODEL.repo, file: CPU_MODEL.file },
         {
-          n_ctx: 2048,
+          n_ctx: 1536,
           progressCallback: ({ loaded, total }) =>
             progress(total ? loaded / total : 0, `${Math.round(loaded / 1048576)} / ${Math.round(total / 1048576)} ميجا`),
         }
       );
     }
-    store.set("loaded", true);
-    store.set("backend", backend);
+    store.set("loaded." + kind, true);
     ready();
   } catch (e) {
     btn.disabled = false;
     btn.textContent = "حاول تاني";
     if (note) note.textContent = "حصلت مشكلة: " + (e && e.message ? e.message : String(e));
+    backend = null;
     setDot("");
   }
 }
@@ -143,19 +148,18 @@ function hello() {
   d.innerHTML = `<h2>أهلاً. أنا شات، شغال من غير نت.</h2>
     <p>اكتب اللي في دماغك.</p>
     <div class="chips">
-      <button class="chip">اكتب لي رسالة قصيرة لصاحب شغل</button>
+      <button class="chip">اكتب لي رسالة قصيرة لصاحبي</button>
       <button class="chip">فسّر لي حاجة بسيطة</button>
-      <button class="chip">اقترح أفكار لفيديو</button>
+      <button class="chip">اقترح ٣ أفكار لفيديو</button>
     </div>`;
   d.querySelectorAll(".chip").forEach((c) => (c.onclick = () => { el.input.value = c.textContent; el.input.dispatchEvent(new Event("input")); el.input.focus(); }));
   el.thread.appendChild(d);
 }
 
-/* ---------- generation ---------- */
+/* ---------- generate ---------- */
 function promptMessages(userText) {
   const msgs = [{ role: "system", content: SYSTEM }];
-  const tail = history.slice(-8);
-  for (const m of tail) msgs.push({ role: m.role === "user" ? "user" : "assistant", content: m.content });
+  for (const m of history.slice(-6)) msgs.push({ role: m.role === "user" ? "user" : "assistant", content: m.content });
   msgs.push({ role: "user", content: userText });
   return msgs;
 }
@@ -181,8 +185,7 @@ async function ask(text) {
   try {
     if (backend === "gpu") {
       const stream = await engine.chat.completions.create({
-        messages: msgs, temperature: 0.7, top_p: 0.95, max_tokens: 260,
-        stream: true, stream_options: { include_usage: true },
+        messages: msgs, temperature: 0.6, top_p: 0.95, max_tokens: 200, stream: true,
       });
       for await (const ch of stream) {
         const d = ch.choices && ch.choices[0] && ch.choices[0].delta ? ch.choices[0].delta.content : "";
@@ -191,7 +194,7 @@ async function ask(text) {
       }
     } else {
       await wllama.createChatCompletion({
-        messages: msgs, temperature: 0.7, top_k: 40, top_p: 0.95, max_tokens: 260,
+        messages: msgs, temperature: 0.6, top_k: 40, top_p: 0.9, max_tokens: 200,
         stream: true,
         onData: (ch) => {
           const d = ch.choices && ch.choices[0] && ch.choices[0].delta ? ch.choices[0].delta.content : "";
@@ -211,13 +214,11 @@ async function ask(text) {
   scrollDown();
   setBusy(false);
 
-  // tokens/sec: exact when the backend reports usage, otherwise a marked estimate
   let tok = usage && usage.completion_tokens ? usage.completion_tokens : 0;
-  let exact = tok > 0;
-  if (!exact) { tok = Math.max(1, Math.round(out.trim().length / 3.2)); }
-  totalTok += tok; totalSec += secs;
-  const tps = (tok / secs).toFixed(1);
-  setStat((exact ? "" : "~") + tps + " توكن/ث");
+  const exact = tok > 0;
+  if (!exact) tok = Math.max(1, Math.round(out.trim().length / 3.2));
+  setStat((exact ? "" : "~") + (tok / secs).toFixed(1) + " توكن/ث");
+  store.set("lastspeed", (exact ? "" : "~") + (tok / secs).toFixed(1));
 }
 
 /* ---------- input ---------- */
@@ -241,26 +242,17 @@ function submit() {
 
 /* ---------- boot ---------- */
 (async () => {
-  if ("serviceWorker" in navigator) {
-    navigator.serviceWorker.register("./sw.js").catch(() => {});
-  }
-  const gpu = await hasWebGPU();
-  const wanted = gpu ? "gpu" : "cpu";
-  if (loadedBefore) {
-    // try to bring the cached model up without the setup card
-    const note = { size: "", text: "" };
+  if ("serviceWorker" in navigator) navigator.serviceWorker.register("./sw.js").catch(() => {});
+  const gpuOk = await hasWebGPU();
+  const kind = wantGPU && gpuOk ? "gpu" : "cpu";
+  if (store.get("loaded." + kind, false)) {
+    el.thread.innerHTML = "";
     const fake = document.createElement("button");
     fake.className = "btn";
     fake.textContent = "بجهّز الموديل…";
-    el.thread.innerHTML = "";
     el.thread.appendChild(fake);
-    await loadModel(fake, note);
+    await loadModel(kind, fake, null);
     return;
   }
-  showSetup({
-    size: wanted === "gpu" ? GPU_MODEL.size : CPU_MODEL.size,
-    text: wanted === "gpu"
-      ? "هيشتغل على كرت الشاشة، يعني أسرع. التنزيل مرة واحدة بس."
-      : "المتصفح ده مش بيشغّل WebGPU، فهيشتغل على المعالج وأبطأ شوية. التنزيل مرة واحدة بس.",
-  });
+  await showSetup();
 })();
