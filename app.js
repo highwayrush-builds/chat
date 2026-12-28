@@ -713,7 +713,7 @@ function showSetup() {
 
   const disc = document.createElement("p");
   disc.className = "disc";
-  disc.textContent = "لو اخترت أونلاين، كلامك بيتبعت لخدمة مجانية على النت (Pollinations) عشان تجيب الرد. الأوفلاين مابيبعثش أي حاجة.";
+  disc.textContent = "لو اخترت أونلاين، كلامك بيتبعت لخدمة مجانية على النت (Groq أو Cloudflare) عشان تجيب الرد، والموديل اللي مختاره هو اللي بيجاوب. الأوفلاين مابيبعثش أي حاجة.";
   pick.appendChild(disc);
   refreshComposer();
 }
