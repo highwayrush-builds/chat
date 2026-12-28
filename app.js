@@ -57,15 +57,21 @@ function renderHistory() {
   for (const m of history) addRow(m.role === "user" ? "user" : "ai", m.content);
 }
 
-async function hasWebGPU() {
-  if (!("gpu" in navigator)) return false;
-  try { const a = await navigator.gpu.requestAdapter(); return !!a; } catch { return false; }
+function hasWebGPU() {
+  // never let a wedged GPU process hold up the UI
+  return new Promise((resolve) => {
+    let done = false;
+    const finish = (v) => { if (!done) { done = true; resolve(v); } };
+    setTimeout(() => finish(false), 2500);
+    if (!("gpu" in navigator)) return finish(false);
+    try { navigator.gpu.requestAdapter().then((a) => finish(!!a)).catch(() => finish(false)); }
+    catch { finish(false); }
+  });
 }
 
 /* ---------- setup ---------- */
 async function showSetup() {
-  const gpuOk = await hasWebGPU();
-  const useGpu = wantGPU && gpuOk;
+  const useGpu = false;
   const tpl = document.getElementById("tpl-setup").content.cloneNode(true);
   el.thread.innerHTML = "";
   el.thread.appendChild(tpl);
@@ -77,13 +83,16 @@ async function showSetup() {
   note.textContent = useGpu
     ? "هيشتغل على كرت الشاشة (تجريبي)."
     : "التنزيل مرة واحدة بس، وبعد كده الشات يشتغل من غير نت.";
-  if (gpuOk && !wantGPU) {
-    const alt = document.createElement("button");
-    alt.className = "btn ghost";
-    alt.style.marginTop = "8px";
-    alt.textContent = "جرّب كرت الشاشة بدل المعالج (تجريبي)";
-    alt.onclick = () => { location.search = "?gpu=1"; };
-    pick.appendChild(alt);
+  if (!wantGPU) {
+    hasWebGPU().then((ok) => {
+      if (!ok || !document.getElementById("pick")) return;
+      const alt = document.createElement("button");
+      alt.className = "btn ghost";
+      alt.style.marginTop = "8px";
+      alt.textContent = "جرّب كرت الشاشة بدل المعالج (تجريبي)";
+      alt.onclick = () => { location.search = "?gpu=1"; };
+      document.getElementById("pick").appendChild(alt);
+    });
   }
   btn.onclick = () => loadModel(useGpu ? "gpu" : "cpu", btn, note);
   setDot(""); setStat("");
@@ -243,8 +252,7 @@ function submit() {
 /* ---------- boot ---------- */
 (async () => {
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("./sw.js").catch(() => {});
-  const gpuOk = await hasWebGPU();
-  const kind = wantGPU && gpuOk ? "gpu" : "cpu";
+  const kind = wantGPU ? "gpu" : "cpu";
   if (store.get("loaded." + kind, false)) {
     el.thread.innerHTML = "";
     const fake = document.createElement("button");
