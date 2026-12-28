@@ -968,9 +968,9 @@ async function sendAttachment(text) {
   render();
 }
 
-async function sendImageRequest(prompt) {
+async function sendImageRequest(prompt, shown) {
   lastImagePrompt = prompt; save("lastimg", prompt);
-  history.push({ role: "user", content: prompt });
+  history.push({ role: "user", content: shown || prompt });
   saveHist(); render();
   el.input.value = ""; el.input.dispatchEvent(new Event("input"));
   busy = true; setDot("busy"); refreshComposer();
@@ -1036,7 +1036,7 @@ async function submit() {
       const prev = [...history].reverse().find((m) => m.role === "user" && m.content);
       prompt = lastImagePrompt || (prev && prev.content) || text;
     }
-    await sendImageRequest(prompt);
+    await sendImageRequest(prompt, text);
     return;
   }
 
