@@ -424,6 +424,12 @@ function bubbleEl(m, i) {
 
   const b = document.createElement("div");
   b.className = "bubble";
+  if (m.file && m.file.kind === "text") {
+    const fchip = document.createElement("div");
+    fchip.className = "fchip";
+    fchip.textContent = "\uD83D\uDCC4 " + (m.file.name || "ملف");
+    b.appendChild(fchip);
+  }
   if (m.file && m.file.dataUrl) {
     const im = document.createElement("img");
     im.className = "thumb";
@@ -894,9 +900,11 @@ async function sendAttachment(text) {
   el.input.value = ""; el.input.dispatchEvent(new Event("input"));
 
   if (p.kind === "text") {
-    const combined = (text ? text + "\n\n" : "") + "[محتوى الملف " + (p.name || "") + "]\n" + p.text;
+    const combined = (text ? text + "\n\n" : "لخص الملف ده\n\n") + "[محتوى الملف " + (p.name || "") + "]\n" + p.text;
+    history.push({ role: "user", content: text || "", file: { kind: "text", name: p.name } });
+    saveHist(); render();
     inFlight = true;
-    try { await submitText(combined); } finally { inFlight = false; }
+    try { await generate(combined, null, online); } finally { inFlight = false; }
     return;
   }
 
