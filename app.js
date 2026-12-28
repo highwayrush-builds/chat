@@ -11,10 +11,15 @@ const CPU_URL = new URLSearchParams(location.search).get("murl") ||
 const SYSTEM_OFFLINE = "انت مساعد على تليفون من غير نت. لو طلب منك تكتب أو تصيغ كلام، اكتبه جاهز من غير شرح. جاوب قصير بالمصري.";
 
 const SYSTEM_ONLINE = [
-  "انت مساعد شخصي مصري. اتكلم مصري بسيط وواضح.",
-  "جاوب في أقصر شكل مفيد من غير مقدمات.",
-  "لو معلومة مش متأكد منها قول إنك مش متأكد.",
-].join(" ");
+  "انت مساعد مصري على تليفون المستخدم. اتكلم مصري بسيط وقصير.",
+  "لو طلب منك تكتب رسالة، اكتب الرسالة بس، جاهزة للنسخ، من غير أي مقدمة ولا تعليق ولا شرح.",
+  "مثال 1:",
+  "المستخدم: اكتب رسالة لصاحبي أقوله هتأخر",
+  "الرد: معلش يا صاحبي، هتأخر عليك نص ساعة. هحاول أوصل على طول.",
+  "مثال 2:",
+  "المستخدم: يعني ايه فيتامين د؟",
+  "الرد: فيتامين د بيساعد الجسم يمتص الكالسيوم وبيبني العظام. أهم مصدر الشمس، وكمان السمك الدهني والبيض.",
+].join("\n");
 
 const NO_LOOKUP = "أنا شغال أوفلاين ومعنديش نت ولا معلومات حديثة، فمش هقدر أجاوب على ده من غير ما أخترع. لو معاك نت شغّل الوضع الأونلاين من فوق وأنا أسأل.";
 
@@ -98,19 +103,23 @@ function showSetup() {
   btn.className = "btn";
   btn.textContent = "نزّل الموديل " + CPU_MODEL.size;
   pick.appendChild(btn);
-  note.textContent = "التنزيل مرة واحدة بس، وبعد كده الشات يشتغل من غير نت.";
+  note.textContent = "مرة واحدة بس، وبعدها يشتغل من غير نت. بيجاوب لما يكون متأكد، وبيقول مش عارف بدل ما يخترع.";
   btn.onclick = () => loadModel(btn, note);
 
   const alt = document.createElement("button");
   alt.className = "btn ghost";
   alt.style.marginTop = "8px";
-  alt.textContent = "أو كلّمه على النت من غير تنزيل";
+  alt.textContent = "أو كلّمه على النت من غير تنزيل (مجاني، رد كل 45 ثانية)";
   alt.onclick = () => {
     online = true; store.set("online", true);
     el.thread.innerHTML = "";
     hello(); refreshComposer(); el.input.focus();
   };
   pick.appendChild(alt);
+  const disc = document.createElement("p");
+  disc.className = "disc";
+  disc.textContent = "الأونلاين بيبعت كلامك لخدمة مجانية على النت (Pollinations) عشان تجيب الرد. الأوفلاين مابيبعتش أي حاجة.";
+  pick.appendChild(disc);
   refreshComposer();
 }
 
@@ -293,6 +302,16 @@ async function ask(text) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ model: "openai", messages: onlineMessages(text), max_tokens: 500 }),
       });
+      if (res.status === 402) {
+        let wait = 45;
+        try {
+          const j = await res.json();
+          const m = (j && j.error && j.error.message) || "";
+          const mm = m.match(/after (\d+)s/);
+          if (mm) wait = parseInt(mm[1], 10);
+        } catch {}
+        throw new Error("الخدمة المجانية بتسمح برد واحد كل 45 ثانية. استنى " + wait + " ثانية وجرّب تاني.");
+      }
       if (!res.ok) throw new Error("النت رجّع خطأ " + res.status);
       const d = await res.json();
       out = (d.choices && d.choices[0] && d.choices[0].message && d.choices[0].message.content) || "";
