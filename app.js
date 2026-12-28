@@ -8,7 +8,13 @@ const CPU_URL = new URLSearchParams(location.search).get("murl") ||
 
 // Free, keyless providers. Each must accept an anonymous browser POST with CORS open.
 // Add or reorder here — the app tries them in order and falls through on a limit or an error.
+const WORKER_URL = "https://chat-proxy.youyouigm12345.workers.dev/";
 const PROVIDERS = [
+  {
+    id: "worker",
+    url: WORKER_URL,
+    body: (messages) => ({ messages }),
+  },
   {
     id: "pollinations",
     url: "https://text.pollinations.ai/openai",
@@ -373,7 +379,7 @@ async function streamOnline(messages, onDelta) {
     try {
       res = await fetch(p.url, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: p.headers ? p.headers() : { "Content-Type": "application/json" },
         body: JSON.stringify(p.body(messages)),
       });
     } catch (e) { lastErr = e; continue; }
