@@ -141,9 +141,9 @@
   }
   .modelbtn span{overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
   .modelbtn svg{width:14px;height:14px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:0 0 auto}
-  .sheet{display:none}
-  .sheet.show{display:block; margin-bottom:8px}
-  .sheet.show .sheetpanel{max-height:44vh}
+  .popsheet{display:none}
+  .popsheet.show{display:block; margin-bottom:8px}
+  .popsheet.show .sheetpanel{max-height:44vh}
   .sheetpanel{
     width:100%; background:var(--surface); border-radius:16px; padding:6px 14px 8px;
     max-height:44vh; overflow-y:auto; box-shadow:0 6px 24px rgba(0,0,0,.18); border:1px solid var(--line);
@@ -316,14 +316,14 @@
 </div>
 
 <footer>
-<div class="sheet" id="msheet" role="dialog" aria-modal="true" aria-label="اختار الموديل">
+<div class="popsheet" id="msheet" role="dialog" aria-modal="true" aria-label="اختار الموديل">
   <div class="sheetpanel">
     <div class="sheetgrip"></div>
     <h3>اختار الموديل</h3>
     <div class="sheetlist" id="msheetlist"></div>
   </div>
 </div>
-  <div class="sheet" id="jsheet" role="dialog" aria-modal="true" aria-label="اجتماع الموديلات">
+  <div class="popsheet" id="jsheet" role="dialog" aria-modal="true" aria-label="اجتماع الموديلات">
   <div class="sheetpanel">
     <div class="sheetgrip"></div>
     <h3>اجتماع</h3>
@@ -358,6 +358,6 @@
   </div></div>
 </template>
 
-<script type="module" src="./app.js?v=33"></script>
+<script type="module" src="./app.js?v=34"></script>
 </body>
 </html>
