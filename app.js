@@ -6,11 +6,15 @@ const WLLAMA_WASM = `${CDN}/@wllama/wllama@4.1.0/esm/wasm/wllama.wasm`;
 
 const GPU_MODEL = { id: "gemma3-1b-it-q4f16_1-MLC", label: "Gemma 3 · 1B", size: "~700 ميجا" };
 const CPU_MODEL = { repo: "Qwen/Qwen2.5-0.5B-Instruct-GGUF", file: "qwen2.5-0.5b-instruct-q4_k_m.gguf", label: "Qwen 2.5 · 0.5B", size: "~470 ميجا" };
+const CPU_URL = new URLSearchParams(location.search).get("murl") ||
+  `https://huggingface.co/${CPU_MODEL.repo}/resolve/main/${CPU_MODEL.file}`;
 
 const SYSTEM = [
-  "انت مساعد شخصي شغال جوه تليفون المستخدم من غير إنترنت.",
-  "اكتب عربي مصري بسيط وقصير.",
-  "جاوب على طول من غير مقدمات، ولو مش عارف قول مش عارف.",
+  "انت مساعد شخصي على تليفون المستخدم، شغال من غير إنترنت.",
+  "اتكلم مصري بسيط، وجاوب في سطرين أو تلاتة.",
+  "لو طلب منك تكتب رسالة، اكتب الرسالة جاهزة للنسخ من غير أي شرح.",
+  "مثال:\nالمستخدم: اكتب رسالة لصاحبي أقوله هتأخر\nالرد: معلش يا صاحبي، هتأخر عليك نص ساعة. هحاول أوصل على طول.",
+  "لو السؤال محتاج معلومة من النت، قول إنك شغال أوفلاين.",
 ].join(" ");
 
 const $ = (s) => document.querySelector(s);
@@ -106,11 +110,60 @@ function progress(frac, label) {
   if (m && label) m.textContent = label;
 }
 
+
+/* ---------- resumable download (OPFS + HTTP Range) ---------- */
+let wakeLock = null;
+async function keepAwake(on) {
+  try {
+    if (on && "wakeLock" in navigator && !wakeLock) {
+      wakeLock = await navigator.wakeLock.request("screen");
+      wakeLock.addEventListener("release", () => { wakeLock = null; });
+    } else if (!on && wakeLock) {
+      await wakeLock.release();
+      wakeLock = null;
+    }
+  } catch {}
+}
+
+async function resumableDownload(url, name, onProgress) {
+  const root = await navigator.storage.getDirectory();
+  const fh = await root.getFileHandle(name, { create: true });
+  let have = (await fh.getFile()).size;
+
+  let res = await fetch(url, { headers: have ? { Range: `bytes=${have}-` } : {} });
+  if (res.status === 416) return fh.getFile();            // already complete
+  if (!res.ok && res.status !== 206) throw new Error("تنزيل الموديل فشل (" + res.status + ")");
+  if (have && res.status !== 206) have = 0;               // server ignored Range: start over
+
+  const cr = res.headers.get("content-range");
+  const total = cr ? parseInt(cr.split("/")[1], 10)
+                   : have + parseInt(res.headers.get("content-length") || "0", 10);
+
+  const w = await fh.createWritable({ keepExistingData: true });
+  await w.seek(have);
+  const reader = res.body.getReader();
+  let got = have;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      await w.write(value);
+      got += value.length;
+      onProgress(total ? got / total : 0, got, total);
+    }
+  } finally {
+    await w.close().catch(() => {});
+  }
+  if (total && got < total) throw new Error("التنزيل وقف قبل الآخر، جرّب تاني وهيكمل من مكانه");
+  return fh.getFile();
+}
+
 /* ---------- load ---------- */
 async function loadModel(kind, btn, note) {
   btn.disabled = true;
   btn.textContent = "بنزّل…";
   backend = kind;
+  keepAwake(true);
   try {
     if (kind === "gpu") {
       const mod = await import(WEBLLM_URL);
@@ -120,21 +173,19 @@ async function loadModel(kind, btn, note) {
     } else {
       const mod = await import(WLLAMA_URL);
       wllama = new mod.Wllama({ default: WLLAMA_WASM }, { allowOffline: true, parallelDownloads: 4 });
-      await wllama.loadModelFromHF(
-        { repo: CPU_MODEL.repo, file: CPU_MODEL.file },
-        {
-          n_ctx: 1536,
-          progressCallback: ({ loaded, total }) =>
-            progress(total ? loaded / total : 0, `${Math.round(loaded / 1048576)} / ${Math.round(total / 1048576)} ميجا`),
-        }
+      const blob = await resumableDownload(CPU_URL, "model.gguf", (frac, got, total) =>
+        progress(frac, `${Math.round(got / 1048576)} / ${Math.round(total / 1048576)} ميجا`)
       );
+      await wllama.loadModel([blob], { n_ctx: 1536 });
     }
     store.set("loaded." + kind, true);
+    keepAwake(false);
     ready();
   } catch (e) {
     btn.disabled = false;
     btn.textContent = "حاول تاني";
     if (note) note.textContent = "حصلت مشكلة: " + (e && e.message ? e.message : String(e));
+    keepAwake(false);
     backend = null;
     setDot("");
   }
