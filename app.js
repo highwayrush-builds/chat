@@ -218,14 +218,16 @@ function paintModels() {
 }
 
 function openModelSheet() {
-  const sh = document.getElementById("msheet");
-  if (!sh) return;
+  const box = document.getElementById("msheetlist");
+  if (!box) return;
   paintModels();
-  sh.classList.add("show");
+  const panel = document.getElementById("msheet");
+  if (panel) panel.classList.add("show");
+  box.scrollIntoView({ block: "nearest" });
 }
 function closeModelSheet() {
-  const sh = document.getElementById("msheet");
-  if (sh) sh.classList.remove("show");
+  const panel = document.getElementById("msheet");
+  if (panel) panel.classList.remove("show");
 }
 
 /* ---------- settings panel ---------- */
