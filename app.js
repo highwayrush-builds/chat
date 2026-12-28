@@ -143,16 +143,29 @@ async function dropModelFiles() {
 async function resumableDownload(url, name, onProgress) {
   const root = await navigator.storage.getDirectory();
   const fh = await root.getFileHandle(modelFileName(url), { create: true });
-  let have = (await fh.getFile()).size;
+  const size = async () => (await fh.getFile()).size;
+  const wipe = async () => {
+    const w = await fh.createWritable({ keepExistingData: true });
+    await w.truncate(0);
+    await w.close();
+  };
+  const get = (from) => fetch(url, { headers: from ? { Range: `bytes=${from}-` } : {} });
 
-  let res = await fetch(url, { headers: have ? { Range: `bytes=${have}-` } : {} });
-  if (res.status === 416) return fh.getFile();            // already complete
+  let have = await size();
+  let res = await get(have);
+
+  // the stored file is not a prefix of this model (server rejects the range): start clean
+  if (res.status === 416) { await wipe(); have = 0; res = await get(0); }
+  // server ignored the range and sent everything: start clean
+  if (have && res.status !== 206) { await wipe(); have = 0; res = await get(0); }
   if (!res.ok && res.status !== 206) throw new Error("تنزيل الموديل فشل (" + res.status + ")");
-  if (have && res.status !== 206) have = 0;               // server ignored Range: start over
 
   const cr = res.headers.get("content-range");
   const total = cr ? parseInt(cr.split("/")[1], 10)
                    : have + parseInt(res.headers.get("content-length") || "0", 10);
+
+  // stored file is longer than the model: it is not this model
+  if (total && have >= total) { await wipe(); have = 0; res = await get(0); }
 
   const w = await fh.createWritable({ keepExistingData: true });
   await w.seek(have);
@@ -169,7 +182,7 @@ async function resumableDownload(url, name, onProgress) {
   } finally {
     await w.close().catch(() => {});
   }
-  if (total && got < total) throw new Error("التنزيل وقف قبل الآخر، جرّب تاني وهيكمل من مكانه");
+  if (total && got !== total) throw new Error("التنزيل وقف قبل الآخر، جرّب تاني وهيكمل من مكانه");
   return fh.getFile();
 }
 
