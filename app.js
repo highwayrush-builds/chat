@@ -16,13 +16,13 @@ const MODELS = [
   { id: "groq-qwen",    label: "كوين ٢٧",                  hint: "qwen/qwen3.8-27b", note: "حلو بس بيسرّب كلمة إنجليزي" },
   { id: "cf-qwen",      label: "كوين ٢٧ (كلودفلير)",       hint: "@cf/qwen/qwen3.8-27b", note: "بطيء جدًا، لحد ١٩ ثانية" },
   { id: "cf-llama",     label: "لاما ٧٠",                  hint: "@cf/meta/llama-3.3-70b-instruct-fp8-fast", note: "غلط في المعلومة" },
-  { id: "pollinations", label: "بوليناشنز",                hint: "openai-fast · Pollinations", note: "بيقع على جي بي تي ١٢٠ دلوقتي" },
+  { id: "pollinations", label: "بوليناشنز",                hint: "openai-fast · Pollinations", note: "ردوده بتيجي من جي بي تي ١٢٠ دلوقتي", hidden: true },
 ];
 const PROVIDERS = [
   {
     id: "worker",
     url: WORKER_URL,
-    body: (messages) => ({ model: modelId, messages }),
+    body: (messages, model) => ({ model, messages }),
   },
   {
     id: "pollinations",
@@ -75,6 +75,14 @@ let replyTo = null;      // {index, text}
 let modelId = store("model", "cf-120b");
 if (!MODELS.some((m) => m.id === modelId)) modelId = "cf-120b";
 let editIndex = null;    // index being edited
+
+/* ---------- اجتماع (panel) ---------- */
+let panel = store("panel", ["cf-120b", "groq-120b"]);
+if (!Array.isArray(panel)) panel = ["cf-120b", "groq-120b"];
+panel = panel.filter((id) => MODELS.some((m) => m.id === id && !m.hidden));
+if (panel.length < 2) panel = ["cf-120b", "groq-120b"];
+let panelOn = store("panelOn", false);
+let lastRoundText = null;
 
 function store(k, d) { try { const v = localStorage.getItem("chat." + k); return v ? JSON.parse(v) : d; } catch { return d; } }
 function save(k, v) { try { localStorage.setItem("chat." + k, JSON.stringify(v)); } catch {} }
@@ -187,7 +195,7 @@ function paintModels() {
   const list = document.getElementById("msheetlist");
   if (!list) return;
   list.innerHTML = "";
-  MODELS.forEach((m) => {
+  MODELS.filter((m) => !m.hidden).forEach((m) => {
     const b = document.createElement("button");
     b.className = "mrow";
     b.type = "button";
@@ -228,6 +236,56 @@ function openModelSheet() {
 function closeModelSheet() {
   const panel = document.getElementById("msheet");
   if (panel) panel.classList.remove("show");
+}
+
+/* ---------- اجتماع: picker ---------- */
+function panelMembers() {
+  const ids = panel.filter((id) => MODELS.some((m) => m.id === id && !m.hidden));
+  return ids.length >= 2 ? ids : ["cf-120b", "groq-120b"];
+}
+function paintPanel() {
+  const list = document.getElementById("jsheetlist");
+  const btn = document.getElementById("panelbtn");
+  const lbl = document.getElementById("panellabel");
+  if (lbl) lbl.textContent = panelOn ? "اجتماع · " + panelMembers().length : "اجتماع";
+  if (btn) btn.classList.toggle("on", panelOn);
+  const go = document.getElementById("jstart");
+  if (go) { go.textContent = panelOn ? "اقفل الاجتماع" : "ابدأ الاجتماع"; go.classList.toggle("go", !panelOn); }
+  if (!list) return;
+  list.innerHTML = "";
+  MODELS.filter((m) => !m.hidden).forEach((m) => {
+    const b = document.createElement("button");
+    b.className = "mrow"; b.type = "button";
+    b.setAttribute("aria-pressed", String(panel.includes(m.id)));
+    const box = document.createElement("span");
+    box.className = "box";
+    box.innerHTML = '<svg viewBox="0 0 24 24"><path d="M20 6L9 17l-5-5"/></svg>';
+    const t = document.createElement("span"); t.className = "t";
+    const n = document.createElement("span"); n.className = "n"; n.textContent = m.label;
+    const id = document.createElement("span"); id.className = "id"; id.textContent = m.hint;
+    t.appendChild(n); t.appendChild(id);
+    b.appendChild(box); b.appendChild(t);
+    b.onclick = () => {
+      if (panel.includes(m.id)) {
+        if (panel.length <= 2) { flash("لازم موديلين على الأقل"); return; }
+        panel = panel.filter((x) => x !== m.id);
+      } else panel = panel.concat(m.id);
+      panel = MODELS.filter((x) => panel.includes(x.id) && !x.hidden).map((x) => x.id);
+      save("panel", panel); paintPanel();
+    };
+    list.appendChild(b);
+  });
+}
+function openPanelSheet() {
+  paintPanel();
+  const p = document.getElementById("jsheet");
+  if (p) p.classList.add("show");
+  const m = document.getElementById("msheet");
+  if (m) m.classList.remove("show");
+}
+function closePanelSheet() {
+  const p = document.getElementById("jsheet");
+  if (p) p.classList.remove("show");
 }
 
 /* ---------- settings panel ---------- */
@@ -323,6 +381,14 @@ function render() {
       el.thread.appendChild(n);
     } else el.thread.appendChild(bubbleEl(m, i));
   });
+  const last = history[history.length - 1];
+  if (last && last.model && last.round && !busy) {
+    const r = document.createElement("button");
+    r.className = "round2";
+    r.textContent = "جولة تانية";
+    r.onclick = () => { if (!busy) runPanel(last.qtext || "", true); };
+    el.thread.appendChild(r);
+  }
   scrollDown();
 }
 
@@ -330,6 +396,13 @@ function bubbleEl(m, i) {
   const wrap = document.createElement("div");
   wrap.className = "msg " + (m.role === "user" ? "me" : "ai");
   wrap.dataset.i = i;
+
+  if (m.model) {
+    const who = document.createElement("div");
+    who.className = "who";
+    who.textContent = modelLabel(m.model);
+    wrap.appendChild(who);
+  }
 
   const b = document.createElement("div");
   b.className = "bubble";
@@ -446,7 +519,7 @@ function badAnswer(t) {
 }
 
 /* ---------- providers ---------- */
-async function streamOnline(messages, onDelta) {
+async function streamOnline(messages, onDelta, model) {
   let lastErr = null;
   for (const p of PROVIDERS) {
     let res;
@@ -454,7 +527,7 @@ async function streamOnline(messages, onDelta) {
       res = await fetch(p.url, {
         method: "POST",
         headers: p.headers ? p.headers() : { "Content-Type": "application/json" },
-        body: JSON.stringify(p.body(messages)),
+        body: JSON.stringify(p.body(messages, model || modelId)),
       });
     } catch (e) { lastErr = e; continue; }
 
@@ -602,6 +675,87 @@ async function generate(text, quote, useOnline) {
   drainQueue();
 }
 
+/* ---------- اجتماع: the round ---------- */
+function panelMessages(k, isRound) {
+  const msgs = [{ role: "system", content: systemOnline() }];
+  for (const m of history.slice(-12)) {
+    if (m.role === "note" || !m.content) continue;
+    msgs.push({ role: m.role === "user" ? "user" : "assistant", content: m.content });
+  }
+  const role = k === 0
+    ? (isRound
+        ? "دي جولة تانية في اجتماع موديلات. انت أول واحد يرد دلوقتي: كمّل من غير ما تعيد اللي قلته، وضيف نقطة جديدة."
+        : "انت أول واحد في اجتماع موديلات على تليفون المستخدم. جاوب على سؤاله اللي فوق في نقطتين بالكتير، بالمصري.")
+    : (isRound
+        ? "انت في جولة تانية من اجتماع موديلات. شوف ردود الجولة اللي فاتت وردود اللي قبلك دلوقتي، وعلّق: وافق أو اختلف أو ضيف حاجة جديدة. ماتعيدش كلام حد."
+        : "انت في اجتماع موديلات على تليفون المستخدم. ردود اللي قبلك من موديلات تانية. علّق عليها: وافق أو اختلف أو ضيف حاجة جديدة، في نقطة أو اتنين. ماتعيدش اللي اتقال.");
+  msgs.push({ role: "system", content: role });
+  msgs.push({ role: "system", content: "عربي مصري بس، ممنوع أي كلمة إنجليزية، وماتقولش انت مين ولا اسم موديل." });
+  return msgs;
+}
+
+async function panelStream(model, messages) {
+  const i = history.length;
+  history.push({ role: "assistant", content: "", model });
+  const wrap = bubbleEl(history[i], i);
+  el.thread.appendChild(wrap);
+  const txt = wrap.querySelector(".txt");
+  const typing = document.createElement("div");
+  typing.className = "typing";
+  typing.innerHTML = "<i></i><i></i><i></i>";
+  txt.replaceChildren(typing);
+  const wait = document.createElement("div");
+  wait.className = "waiting";
+  wait.textContent = "بيفكر…";
+  wrap.appendChild(wait);
+  scrollDown();
+
+  let out = "";
+  const onDelta = (d) => {
+    if (!d) return;
+    if (d.length > 24 && out.endsWith(d)) return;
+    if (out.length > 24 && d.length > out.length && d.startsWith(out)) out = d;
+    else out += d;
+    typing.remove();
+    txt.textContent = plain(out);
+    scrollDown();
+  };
+  let attempt = 0;
+  try {
+    for (;;) {
+      try { await streamOnline(messages, onDelta, model); break; }
+      catch (e) {
+        attempt++;
+        if (out) break;
+        if (attempt > 5) throw e;
+        await countdown(wait, e && e.wait ? Math.min(e.wait + 1, 46) : Math.min(6 * attempt, 30));
+      }
+    }
+  } catch { if (!out) out = "مش قادر أوصل دلوقتي."; }
+  wait.remove();
+  history[i] = { role: "assistant", content: plain(out).trim(), model };
+  save("hist", history);
+  render();
+  return out;
+}
+
+async function runPanel(text, isRound) {
+  if (busy) return;
+  const members = panelMembers();
+  if (!isRound) lastRoundText = text;
+  busy = true; setDot("busy"); refreshComposer();
+  if (isRound) history.push({ role: "note", content: "جولة تانية" });
+  else history.push({ role: "user", content: text });
+  save("hist", history); render();
+  for (let k = 0; k < members.length; k++) await panelStream(members[k], panelMessages(k, isRound));
+  for (let i = history.length - 1; i >= 0; i--) {
+    if (history[i].role === "assistant") { history[i].round = true; history[i].qtext = lastRoundText || ""; break; }
+  }
+  save("hist", history);
+  busy = false; setDot(online || modelReady ? "on" : ""); refreshComposer();
+  render();
+}
+
 /* ---------- queue + countdown ---------- */
 const queue = [];
 async function countdown(node, seconds) {
@@ -656,6 +810,14 @@ async function submit() {
     render();
     inFlight = true;
     try { await generate(text, history[idx] && history[idx].quote, useOnline); } finally { inFlight = false; }
+    return;
+  }
+
+  if (panelOn && useOnline) {
+    cancelReply();
+    el.input.value = ""; el.input.dispatchEvent(new Event("input"));
+    inFlight = true;
+    try { await runPanel(text, false); } finally { inFlight = false; }
     return;
   }
 
@@ -808,6 +970,22 @@ el.input.addEventListener("keydown", (e) => {
 });
 const mb = document.getElementById("modelbtn");
 if (mb) mb.onclick = openModelSheet;
+const pb = document.getElementById("panelbtn");
+if (pb) pb.onclick = openPanelSheet;
+const jc = document.getElementById("jclose");
+if (jc) jc.onclick = closePanelSheet;
+const js = document.getElementById("jstart");
+if (js) js.onclick = () => {
+  if (!panelOn && panelMembers().length < 2) { flash("اختار موديلين على الأقل"); return; }
+  panelOn = !panelOn; save("panelOn", panelOn);
+  paintPanel(); closePanelSheet();
+  if (panelOn) el.input.focus();
+};
+document.addEventListener("click", (e) => {
+  const sh = document.getElementById("jsheet");
+  const btn = document.getElementById("panelbtn");
+  if (sh && sh.classList.contains("show") && !sh.contains(e.target) && btn && !btn.contains(e.target)) closePanelSheet();
+});
 const msh = document.getElementById("msheet");
 if (msh) msh.addEventListener("click", (e) => { if (e.target === msh) closeModelSheet(); });
 document.addEventListener("click", (e) => {
@@ -829,6 +1007,7 @@ el.segOff.onclick = () => {
 (async () => {
   initSettings();
   paintModels();
+  paintPanel();
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("./sw.js").catch(() => {});
   const stored = await findModelFile();
   if (stored) {
