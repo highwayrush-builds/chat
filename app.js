@@ -427,7 +427,7 @@ function bubbleEl(m, i) {
   if (m.file && m.file.kind === "text") {
     const fchip = document.createElement("div");
     fchip.className = "fchip";
-    fchip.textContent = "\uD83D\uDCC4 " + (m.file.name || "ملف");
+    fchip.textContent = "ملف · " + (m.file.name || "");
     b.appendChild(fchip);
   }
   if (m.file && m.file.dataUrl) {
