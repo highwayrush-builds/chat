@@ -647,7 +647,33 @@ async function visionAnswer(question, dataUrl) {
   return (j && j.text) || "";
 }
 
-const IMG_INTENT = /(ارسم|ارسمي|ارسملي|ارسم لى|اعمل صورة|اعملي صورة|صمم صورة|صمملي|عايز صورة|عاوز صورة|تخيل صورة|حطلي صورة)/;
+let lastImagePrompt = store("lastimg", "");
+
+// people type صوره / صورة / صور interchangeably, with or without hamza, so normalise first
+function norm(t) {
+  return (t || "")
+    .replace(/[\u064B-\u0652\u0670]/g, "")
+    .replace(/[أإآٱ]/g, "ا")
+    .replace(/ى/g, "ي")
+    .replace(/ة/g, "ه")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function wantsImage(text) {
+  const t = norm(text);
+  if (!t) return false;
+  if (/(ارسم|ارسملي|ارسم لي|ارسمل|اعمل صور|اعملي صور|صمم|صمملي|تخيل صور|حطلي صور|حط صور|وريني صور|عايز صور|عاوز صور|محتاج صور|عايزه صور)/.test(t)) return true;
+  // "فين الصورة" / "مفيش صورة" / "لسه مفيش" only counts as an image ask when a picture was just requested
+  if (/(فين|مفيش|لسه|مش شايف|مش باين).{0,12}صور|صور.{0,12}(فين|مفيش|مش)/.test(t)) return Boolean(lastImagePrompt);
+  return false;
+}
+
+// a text model that answers "I can't draw" instead of drawing is the bug we are fixing
+function isImageRefusal(t) {
+  const s = norm(t);
+  return /(مش قادر|مش هقدر|معرفش|ماعرفش|لا استطيع|لا اقدر|مش ممكن|مابقدرش)/.test(s) && /(صور|ارسم|رسم)/.test(s);
+}
 
 async function makeImage(prompt) {
   const j = await callWorkerJSON({ model: "img", prompt, messages: [{ role: "user", content: prompt }] });
@@ -803,7 +829,18 @@ async function generate(text, quote, useOnline) {
   }
 
   wait.remove();
-  history[aiIndex] = { role: "assistant", content: plain(out).trim() };
+  const finalText = plain(out).trim();
+  if (online && finalText && isImageRefusal(finalText)) {
+    try {
+      const pic = await makeImage(lastImagePrompt || text);
+      history[aiIndex] = { role: "assistant", content: "", image: pic };
+      saveHist();
+      busy = false; setDot(online || modelReady ? "on" : "");
+      refreshComposer(); render(); drainQueue();
+      return;
+    } catch (e) { /* fall through and keep the text */ }
+  }
+  history[aiIndex] = { role: "assistant", content: finalText };
   saveHist();
   busy = false; setDot(online || modelReady ? "on" : "");
   setStat(online ? "" : "");
@@ -932,6 +969,7 @@ async function sendAttachment(text) {
 }
 
 async function sendImageRequest(prompt) {
+  lastImagePrompt = prompt; save("lastimg", prompt);
   history.push({ role: "user", content: prompt });
   saveHist(); render();
   el.input.value = ""; el.input.dispatchEvent(new Event("input"));
@@ -991,7 +1029,16 @@ async function submit() {
   if (pending && !inFlight) { await sendAttachment(text); return; }
   if (!text || !canSend()) return;
   const useOnline = online;
-  if (useOnline && IMG_INTENT.test(text) && !inFlight) { await sendImageRequest(text); return; }
+  if (useOnline && wantsImage(text) && !inFlight) {
+    const bare = !/(ارسم|اعمل|صمم|تخيل|حط|وريني|عايز|عاوز|محتاج)/.test(norm(text));
+    let prompt = text;
+    if (bare) {
+      const prev = [...history].reverse().find((m) => m.role === "user" && m.content);
+      prompt = lastImagePrompt || (prev && prev.content) || text;
+    }
+    await sendImageRequest(prompt);
+    return;
+  }
 
   if (inFlight) {
     const q = replyTo ? replyTo.text : null;
