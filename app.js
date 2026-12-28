@@ -5,7 +5,7 @@ const WLLAMA_URL = `${CDN}/@wllama/wllama@4.1.0/esm/index.js`;
 const WLLAMA_WASM = `${CDN}/@wllama/wllama@4.1.0/esm/wasm/wllama.wasm`;
 
 const GPU_MODEL = { id: "gemma3-1b-it-q4f16_1-MLC", label: "Gemma 3 · 1B", size: "~700 ميجا" };
-const CPU_MODEL = { repo: "Qwen/Qwen2.5-0.5B-Instruct-GGUF", file: "qwen2.5-0.5b-instruct-q4_k_m.gguf", label: "Qwen 2.5 · 0.5B", size: "~400 ميجا" };
+const CPU_MODEL = { repo: "Qwen/Qwen2.5-0.5B-Instruct-GGUF", file: "qwen2.5-0.5b-instruct-q4_k_m.gguf", label: "Qwen 2.5 · 0.5B", size: "~470 ميجا" };
 
 const SYSTEM = [
   "انت مساعد شخصي شغال جوه تليفون المستخدم من غير إنترنت.",
