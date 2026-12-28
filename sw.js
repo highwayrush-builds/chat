@@ -1,4 +1,4 @@
-const V = "chat-v1";
+const V = "chat-v3";
 const SHELL = ["./", "./index.html", "./app.js", "./manifest.webmanifest", "./icon-192.png", "./icon-512.png"];
 
 self.addEventListener("install", (e) => {
@@ -23,20 +23,29 @@ self.addEventListener("fetch", (e) => {
   const mine = u.origin === location.origin || u.hostname.endsWith("jsdelivr.net");
   if (!mine) return;
 
+  const sameOrigin = u.origin === location.origin;
   e.respondWith((async () => {
     const c = await caches.open(V);
+    if (sameOrigin) {
+      // network-first so a new version lands; cache keeps it working offline
+      try {
+        const res = await fetch(req);
+        if (res && res.ok) c.put(req, res.clone());
+        return res;
+      } catch (err) {
+        const hit = await c.match(req);
+        if (hit) return hit;
+        if (req.mode === "navigate") {
+          const shell = await c.match("./index.html");
+          if (shell) return shell;
+        }
+        throw err;
+      }
+    }
     const hit = await c.match(req);
     if (hit) return hit;
-    try {
-      const res = await fetch(req);
-      if (res && (res.ok || res.type === "opaque")) c.put(req, res.clone());
-      return res;
-    } catch (err) {
-      if (req.mode === "navigate") {
-        const shell = await c.match("./index.html");
-        if (shell) return shell;
-      }
-      throw err;
-    }
+    const res = await fetch(req);
+    if (res && (res.ok || res.type === "opaque")) c.put(req, res.clone());
+    return res;
   })());
 });
