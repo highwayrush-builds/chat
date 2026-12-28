@@ -141,6 +141,17 @@
   }
   .modelbtn span{overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
   .modelbtn svg{width:14px;height:14px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:0 0 auto}
+  .attach{width:36px;height:36px;flex:0 0 auto;border:0;background:transparent;color:var(--ink-soft);display:grid;place-items:center;cursor:pointer;padding:0}
+  .attach svg{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+  .attach.on{color:var(--accent)}
+  .pendbar{display:none; align-items:center; gap:8px; margin-bottom:8px; padding:6px 8px; background:var(--accent-soft); border:1px solid var(--line); border-radius:12px}
+  .pendbar.show{display:flex}
+  .pendbar img{width:40px;height:40px;object-fit:cover;border-radius:8px;flex:0 0 auto}
+  .pendbar .pn{flex:1; min-width:0; font-size:12px; color:var(--ink-soft); overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+  .pendbar button{border:0;background:transparent;color:var(--ink-soft);font-size:18px;cursor:pointer;padding:0 4px}
+  .msg .thumb{display:block; max-width:230px; max-height:230px; border-radius:14px; margin-bottom:6px; object-fit:cover}
+  .msg .gen{display:block; max-width:100%; border-radius:14px; margin-bottom:6px}
+  .msg .dl{display:inline-block; margin-top:2px; font-size:11.5px; color:var(--ink-soft); text-decoration:underline}
   .popsheet{display:none}
   .popsheet.show{display:block; margin-bottom:8px}
   .popsheet.show .sheetpanel{max-height:44vh}
@@ -333,12 +344,26 @@
   </div>
 </div>
 
+  <div class="popsheet" id="asheet" role="dialog" aria-label="أرفق">
+  <div class="sheetpanel">
+    <div class="sheetgrip"></div>
+    <h3>أرفق حاجة</h3>
+    <button class="mrow" id="pickimg" type="button"><span class="t"><span class="n">صورة أو كاميرا</span><span class="id">من المعرض أو الكاميرا</span></span></button>
+    <button class="mrow" id="pickfile" type="button"><span class="t"><span class="n">ملف</span><span class="id">PDF أو نص</span></span></button>
+  </div>
+</div>
   <div class="composer">
     <div class="modelrow"><button class="modelbtn" id="modelbtn" aria-haspopup="dialog"><span id="modelname">الموديل</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button><button class="modelbtn" id="panelbtn" aria-haspopup="dialog"><span id="panellabel">اجتماع</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button></div>
+    <div class="pendbar" id="pendbar"><img id="pendthumb" alt=""><span class="pn" id="pendname"></span><button id="pendx" aria-label="شيل">×</button></div>
     <div class="replybar" id="replybar"><span id="replytext"></span><button id="replycancel" aria-label="إلغاء">×</button></div>
     <div class="editbar" id="editbar">بتعدّل رسالتك… <button id="editcancel">إلغاء</button></div>
     <div class="inputrow">
       <div class="field">
+        <button id="attach" class="attach" aria-label="أرفق صورة أو ملف">
+          <svg viewBox="0 0 24 24"><path d="M21 11.5 12.5 20a5 5 0 0 1-7-7l8-8a3.5 3.5 0 0 1 5 5l-8 8a2 2 0 0 1-3-3l7-7"/></svg>
+        </button>
+        <input type="file" id="fileimg" accept="image/*" hidden>
+        <input type="file" id="fileany" accept=".pdf,.txt,.md,text/plain,application/pdf" hidden>
         <textarea id="input" rows="1" placeholder="اكتب هنا…" enterkeyhint="send" autocomplete="off"></textarea>
         <button id="send" aria-label="ابعت" disabled>
           <svg viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
@@ -358,6 +383,6 @@
   </div></div>
 </template>
 
-<script type="module" src="./app.js?v=35"></script>
+<script type="module" src="./app.js?v=37"></script>
 </body>
 </html>

@@ -86,8 +86,24 @@ if (panel.length < 2) panel = ["cf-120b", "groq-120b"];
 let panelOn = store("panelOn", false);
 let lastRoundText = null;
 
+/* ---------- attachments ---------- */
+let pending = null;      // {kind:'image', dataUrl, name} | {kind:'text', text, name}
+
 function store(k, d) { try { const v = localStorage.getItem("chat." + k); return v ? JSON.parse(v) : d; } catch { return d; } }
 function save(k, v) { try { localStorage.setItem("chat." + k, JSON.stringify(v)); } catch {} }
+function saveHist() {
+  try {
+    let j = JSON.stringify(history);
+    while (j.length > 3200000 && history.some((m) => m.image || (m.file && m.file.dataUrl))) {
+      for (const m of history) {
+        if (m.image) { delete m.image; break; }
+        if (m.file && m.file.dataUrl) { delete m.file.dataUrl; break; }
+      }
+      j = JSON.stringify(history);
+    }
+    localStorage.setItem("chat.hist", j);
+  } catch {}
+}
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const uid = () => Math.random().toString(36).slice(2, 9);
 
@@ -100,7 +116,7 @@ function setStat(t) { el.stat.textContent = t || ""; }
 function scrollDown() { el.main.scrollTop = el.main.scrollHeight; }
 function canSend() { return !!el.input.value.trim() && (online || modelReady); }
 function refreshComposer() {
-  el.send.disabled = !canSend();
+  el.send.disabled = !canSendNow();
   el.segOn.setAttribute("aria-pressed", String(online));
   el.segOff.setAttribute("aria-pressed", String(!online));
   el.sub.textContent = online ? "أونلاين" : modelReady ? "أوفلاين" : "مساعدك على التليفون";
@@ -220,7 +236,7 @@ function paintModels() {
       if (m.id === modelId) return;
       modelId = m.id; save("model", modelId);
       history.push({ role: "note", content: "اتحوّلت لموديل: " + m.label });
-      save("hist", history);
+      saveHist();
       paintModels(); render(); refreshComposer();
     };
     list.appendChild(b);
@@ -408,6 +424,26 @@ function bubbleEl(m, i) {
 
   const b = document.createElement("div");
   b.className = "bubble";
+  if (m.file && m.file.dataUrl) {
+    const im = document.createElement("img");
+    im.className = "thumb";
+    im.src = m.file.dataUrl;
+    im.alt = m.file.name || "";
+    b.appendChild(im);
+  }
+  if (m.image) {
+    const im = document.createElement("img");
+    im.className = "gen";
+    im.src = m.image;
+    im.alt = "صورة";
+    b.appendChild(im);
+    const dl = document.createElement("a");
+    dl.className = "dl";
+    dl.href = m.image;
+    dl.download = "chat-image.png";
+    dl.textContent = "احفظ الصورة";
+    b.appendChild(dl);
+  }
   if (m.quote) {
     const q = document.createElement("div");
     q.className = "quote";
@@ -507,7 +543,7 @@ function cancelEdit() { editIndex = null; el.editbar.classList.remove("show"); e
 async function regenerate(i) {
   if (busy) return;
   history = history.slice(0, i);            // drop this answer (and anything after)
-  save("hist", history);
+  saveHist();
   render();
   const lastUser = [...history].reverse().find((m) => m.role === "user");
   if (lastUser) await generate(lastUser.content);
@@ -519,6 +555,98 @@ function badAnswer(t) {
   if (/نيموترون|Nemotron|NVIDIA|نموذج لغوي|large language model/i.test(t)) return true;
   const latin = (t.match(/[A-Za-z]/g) || []).length;
   return latin > 24 && latin / t.length > 0.12;
+}
+
+/* ---------- attachments ---------- */
+function paintPending() {
+  const bar = document.getElementById("pendbar");
+  if (!bar) return;
+  if (!pending) { bar.classList.remove("show"); return; }
+  const th = document.getElementById("pendthumb");
+  const nm = document.getElementById("pendname");
+  if (pending.kind === "image") { th.src = pending.dataUrl; th.style.display = ""; }
+  else { th.removeAttribute("src"); th.style.display = "none"; }
+  nm.textContent = (pending.kind === "image" ? "صورة: " : "ملف: ") + (pending.name || "");
+  bar.classList.add("show");
+}
+function clearPending() { pending = null; paintPending(); }
+
+async function fileToImage(file) {
+  const url = URL.createObjectURL(file);
+  const img = await new Promise((res, rej) => {
+    const i = new Image();
+    i.onload = () => res(i); i.onerror = rej; i.src = url;
+  });
+  const max = 900;
+  const k = Math.min(1, max / Math.max(img.width, img.height));
+  const c = document.createElement("canvas");
+  c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+  c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+  URL.revokeObjectURL(url);
+  return c.toDataURL("image/jpeg", 0.82);
+}
+
+async function pdfText(file) {
+  try {
+    const pdfjs = await import("https://cdn.jsdelivr.net/npm/pdfjs-dist@4.6.82/build/pdf.min.mjs");
+    pdfjs.GlobalWorkerOptions.workerSrc = "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.6.82/build/pdf.worker.min.mjs";
+    const doc = await pdfjs.getDocument({ data: await file.arrayBuffer() }).promise;
+    let out = "";
+    for (let p = 1; p <= Math.min(doc.numPages, 4); p++) {
+      const page = await doc.getPage(p);
+      const c = await page.getTextContent();
+      out += c.items.map((i) => i.str).join(" ") + "\n";
+    }
+    return out.trim().slice(0, 8000);
+  } catch { return ""; }
+}
+
+async function takeFile(file) {
+  if (!file) return;
+  try {
+    if (file.type.startsWith("image/")) {
+      pending = { kind: "image", name: file.name, dataUrl: await fileToImage(file) };
+    } else if (file.type === "application/pdf" || /\.pdf$/i.test(file.name)) {
+      const t = await pdfText(file);
+      if (!t) { flash("مش قادر أقرا الـPDF ده"); return; }
+      pending = { kind: "text", name: file.name, text: t };
+    } else {
+      const t = (await file.text()).slice(0, 8000);
+      if (!t.trim()) { flash("الملف فاضي"); return; }
+      pending = { kind: "text", name: file.name, text: t };
+    }
+    paintPending();
+    refreshComposer();
+  } catch { flash("مش قادر أفتح الملف ده"); }
+}
+
+function canSendNow() {
+  return (!!el.input.value.trim() || (pending && pending.kind === "text")) && (online || modelReady);
+}
+
+async function callWorkerJSON(payload) {
+  const r = await fetch(WORKER_URL, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+  if (!r.ok) throw new Error("http " + r.status);
+  return r.json();
+}
+
+async function visionAnswer(question, dataUrl) {
+  const msgs = [{ role: "system", content: "انت مساعد مصري على تليفون المستخدم. شوف الصورة ورد بالمصري في ٢-٤ جمل. عربي بس." }];
+  for (const m of history.slice(-4)) { if (m.role === "note" || !m.content) continue; msgs.push({ role: m.role === "user" ? "user" : "assistant", content: m.content }); }
+  msgs.push({ role: "user", content: [
+    { type: "text", text: question || "قولي في الصورة دي ايه" },
+    { type: "image_url", image_url: { url: dataUrl } },
+  ] });
+  const j = await callWorkerJSON({ model: "vis", messages: msgs });
+  return (j && j.text) || "";
+}
+
+const IMG_INTENT = /(ارسم|ارسمي|ارسملي|ارسم لى|اعمل صورة|اعملي صورة|صمم صورة|صمملي|عايز صورة|عاوز صورة|تخيل صورة|حطلي صورة)/;
+
+async function makeImage(prompt) {
+  const j = await callWorkerJSON({ model: "img", prompt, messages: [{ role: "user", content: prompt }] });
+  if (!j || !j.image) throw new Error("no image");
+  return "data:image/png;base64," + j.image;
 }
 
 /* ---------- providers ---------- */
@@ -670,7 +798,7 @@ async function generate(text, quote, useOnline) {
 
   wait.remove();
   history[aiIndex] = { role: "assistant", content: plain(out).trim() };
-  save("hist", history);
+  saveHist();
   busy = false; setDot(online || modelReady ? "on" : "");
   setStat(online ? "" : "");
   refreshComposer();
@@ -737,7 +865,7 @@ async function panelStream(model, messages) {
   } catch { if (!out) out = "مش قادر أوصل دلوقتي."; }
   wait.remove();
   history[i] = { role: "assistant", content: plain(out).trim(), model };
-  save("hist", history);
+  saveHist();
   render();
   return out;
 }
@@ -749,12 +877,77 @@ async function runPanel(text, isRound) {
   busy = true; setDot("busy"); refreshComposer();
   if (isRound) history.push({ role: "note", content: "جولة تانية" });
   else history.push({ role: "user", content: text });
-  save("hist", history); render();
+  saveHist(); render();
   for (let k = 0; k < members.length; k++) await panelStream(members[k], panelMessages(k, isRound));
   for (let i = history.length - 1; i >= 0; i--) {
     if (history[i].role === "assistant") { history[i].round = true; history[i].qtext = lastRoundText || ""; break; }
   }
-  save("hist", history);
+  saveHist();
+  busy = false; setDot(online || modelReady ? "on" : ""); refreshComposer();
+  render();
+}
+
+async function sendAttachment(text) {
+  const p = pending;
+  if (!p) return;
+  clearPending();
+  el.input.value = ""; el.input.dispatchEvent(new Event("input"));
+
+  if (p.kind === "text") {
+    const combined = (text ? text + "\n\n" : "") + "[محتوى الملف " + (p.name || "") + "]\n" + p.text;
+    inFlight = true;
+    try { await submitText(combined); } finally { inFlight = false; }
+    return;
+  }
+
+  history.push({ role: "user", content: text, file: { kind: "image", dataUrl: p.dataUrl, name: p.name } });
+  saveHist(); render();
+  busy = true; setDot("busy"); refreshComposer();
+
+  const i = history.length;
+  history.push({ role: "assistant", content: "" });
+  const wrap = bubbleEl(history[i], i);
+  el.thread.appendChild(wrap);
+  const txt = wrap.querySelector(".txt");
+  const typing = document.createElement("div");
+  typing.className = "typing"; typing.innerHTML = "<i></i><i></i><i></i>";
+  txt.replaceChildren(typing);
+  scrollDown();
+
+  let out = "";
+  try { out = await visionAnswer(text, p.dataUrl); } catch { out = ""; }
+  if (!out) out = "مش قادر أشوف الصورة دلوقتي. جرّب تاني.";
+  history[i] = { role: "assistant", content: plain(out).trim() };
+  saveHist();
+  busy = false; setDot(online || modelReady ? "on" : ""); refreshComposer();
+  render();
+}
+
+async function sendImageRequest(prompt) {
+  history.push({ role: "user", content: prompt });
+  saveHist(); render();
+  el.input.value = ""; el.input.dispatchEvent(new Event("input"));
+  busy = true; setDot("busy"); refreshComposer();
+
+  const i = history.length;
+  history.push({ role: "assistant", content: "" });
+  const wrap = bubbleEl(history[i], i);
+  el.thread.appendChild(wrap);
+  const txt = wrap.querySelector(".txt");
+  const typing = document.createElement("div");
+  typing.className = "typing"; typing.innerHTML = "<i></i><i></i><i></i>";
+  txt.replaceChildren(typing);
+  const wait = document.createElement("div");
+  wait.className = "waiting"; wait.textContent = "برسم…";
+  wrap.appendChild(wait);
+  scrollDown();
+
+  let url = "";
+  try { url = await makeImage(prompt); } catch {}
+  wait.remove();
+  if (url) history[i] = { role: "assistant", content: "", image: url };
+  else history[i] = { role: "assistant", content: "مش قادر أعمل الصورة دلوقتي. جرّب تاني بعد شوية." };
+  saveHist();
   busy = false; setDot(online || modelReady ? "on" : ""); refreshComposer();
   render();
 }
@@ -777,7 +970,7 @@ async function drainQueue() {
   const i = queue.shift();
   const m = history[i];
   if (!m) { drainQueue(); return; }
-  delete m.q; save("hist", history); render();
+  delete m.q; saveHist(); render();
   inFlight = true;
   try { await generate(m.content, m.quote, online); } finally { inFlight = false; }
   drainQueue();
@@ -787,15 +980,17 @@ async function drainQueue() {
 let inFlight = false;
 async function submit() {
   const text = el.input.value.trim();
+  if (pending && !inFlight) { await sendAttachment(text); return; }
   if (!text || !canSend()) return;
   const useOnline = online;
+  if (useOnline && IMG_INTENT.test(text) && !inFlight) { await sendImageRequest(text); return; }
 
   if (inFlight) {
     const q = replyTo ? replyTo.text : null;
     cancelReply();
     history.push({ role: "user", content: text, quote: q, q: 1 });
     queue.push(history.length - 1);
-    save("hist", history);
+    saveHist();
     el.input.value = ""; el.input.dispatchEvent(new Event("input"));
     const qw = bubbleEl(history[history.length - 1], history.length - 1);
     el.thread.appendChild(qw);
@@ -806,7 +1001,7 @@ async function submit() {
   if (editIndex !== null) {
     history = history.slice(0, editIndex);
     history.push({ role: "user", content: text });
-    save("hist", history);
+    saveHist();
     const idx = editIndex;
     editIndex = null; el.editbar.classList.remove("show");
     el.input.value = ""; el.input.dispatchEvent(new Event("input"));
@@ -827,11 +1022,20 @@ async function submit() {
   const quote = replyTo ? replyTo.text : null;
   cancelReply();
   history.push({ role: "user", content: text, quote });
-  save("hist", history);
+  saveHist();
   el.input.value = ""; el.input.dispatchEvent(new Event("input"));
   render();
   inFlight = true;
   try { await generate(text, quote, useOnline); } finally { inFlight = false; }
+}
+
+async function submitText(text) {
+  const quote = replyTo ? replyTo.text : null;
+  cancelReply();
+  history.push({ role: "user", content: text, quote });
+  saveHist();
+  render();
+  await generate(text, quote, online);
 }
 
 /* ---------- offline model ---------- */
@@ -999,6 +1203,19 @@ document.addEventListener("click", (e) => {
   if (sh && sh.classList.contains("show") && !sh.contains(e.target) && btn && !btn.contains(e.target)) closeModelSheet();
 });
 el.send.addEventListener("click", submit);
+const atb = document.getElementById("attach");
+const ash = document.getElementById("asheet");
+if (atb) atb.onclick = () => {
+  const open = ash.classList.contains("show");
+  if (open) ash.classList.remove("show"); else ash.classList.add("show");
+  document.getElementById("msheet").classList.remove("show");
+  document.getElementById("jsheet").classList.remove("show");
+};
+document.getElementById("pickimg").onclick = () => { ash.classList.remove("show"); document.getElementById("fileimg").click(); };
+document.getElementById("pickfile").onclick = () => { ash.classList.remove("show"); document.getElementById("fileany").click(); };
+document.getElementById("fileimg").onchange = (e) => { takeFile(e.target.files[0]); e.target.value = ""; };
+document.getElementById("fileany").onchange = (e) => { takeFile(e.target.files[0]); e.target.value = ""; };
+document.getElementById("pendx").onclick = () => { clearPending(); refreshComposer(); };
 $("#replycancel").onclick = cancelReply;
 $("#editcancel").onclick = cancelEdit;
 el.segOn.onclick = () => { online = true; save("online", true); render(); refreshComposer(); };
