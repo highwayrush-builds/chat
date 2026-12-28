@@ -142,11 +142,8 @@
   .modelbtn span{overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
   .modelbtn svg{width:14px;height:14px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:0 0 auto}
   .sheet{display:none}
-  .sheet.show{
-    display:flex; align-items:flex-end; position:fixed; inset:0; z-index:60;
-    background:rgba(0,0,0,.28); padding:10px 10px calc(10px + env(safe-area-inset-bottom));
-  }
-  .sheet.show .sheetpanel{max-height:56vh}
+  .sheet.show{display:block; position:sticky; bottom:0; z-index:40; margin:0 -6px}
+  .sheet.show .sheetpanel{max-height:50vh; box-shadow:0 -8px 28px rgba(0,0,0,.22)}
   .sheetpanel{
     width:100%; background:var(--surface); border-radius:16px; padding:6px 14px 8px;
     max-height:44vh; overflow-y:auto; box-shadow:0 6px 24px rgba(0,0,0,.18); border:1px solid var(--line);
@@ -284,7 +281,24 @@
   </div>
 </header>
 
-<main id="main"><div class="wrap" id="thread"></div></main>
+<main id="main"><div class="wrap" id="thread"></div>
+<div class="sheet" id="msheet" role="dialog" aria-modal="true" aria-label="اختار الموديل">
+  <div class="sheetpanel">
+    <div class="sheetgrip"></div>
+    <h3>اختار الموديل</h3>
+    <div class="sheetlist" id="msheetlist"></div>
+  </div>
+</div>
+  <div class="sheet" id="jsheet" role="dialog" aria-modal="true" aria-label="اجتماع الموديلات">
+  <div class="sheetpanel">
+    <div class="sheetgrip"></div>
+    <h3>اجتماع</h3>
+    <p class="sheetnote">اختار مين يشارك. الردود بتيجي ورا بعض، وكل موديل بيشوف رد اللي قبله ويعلّق عليه.</p>
+    <div class="sheetlist" id="jsheetlist"></div>
+    <div class="jfoot"><button class="jbtn" id="jclose">إلغاء</button><button class="jbtn go" id="jstart">ابدأ الاجتماع</button></div>
+  </div>
+</div>
+</main>
 
 <div class="sheet" id="sheet" aria-hidden="true">
   <div class="sheet-head">
@@ -332,24 +346,6 @@
     </div>
   </div>
 </footer>
-<div class="sheet" id="msheet" role="dialog" aria-modal="true" aria-label="اختار الموديل">
-  <div class="sheetpanel">
-    <div class="sheetgrip"></div>
-    <h3>اختار الموديل</h3>
-    <div class="sheetlist" id="msheetlist"></div>
-  </div>
-</div>
-  <div class="sheet" id="jsheet" role="dialog" aria-modal="true" aria-label="اجتماع الموديلات">
-  <div class="sheetpanel">
-    <div class="sheetgrip"></div>
-    <h3>اجتماع</h3>
-    <p class="sheetnote">اختار مين يشارك. الردود بتيجي ورا بعض، وكل موديل بيشوف رد اللي قبله ويعلّق عليه.</p>
-    <div class="sheetlist" id="jsheetlist"></div>
-    <div class="jfoot"><button class="jbtn" id="jclose">إلغاء</button><button class="jbtn go" id="jstart">ابدأ الاجتماع</button></div>
-  </div>
-</div>
-
-
 <template id="tpl-setup">
   <div id="setup"><div class="panel">
     <h3>جهّز الشات مرة واحدة</h3>
@@ -361,6 +357,6 @@
   </div></div>
 </template>
 
-<script type="module" src="./app.js?v=31"></script>
+<script type="module" src="./app.js?v=32"></script>
 </body>
 </html>
