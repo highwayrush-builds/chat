@@ -31,12 +31,14 @@ const SYSTEM_BASE = [
 // otherwise win and every preset ends up sounding the same
 function systemOnline() {
   const voice = personaLine();
+  const sample = personaSample();
   return [
     "أسلوب كلامك: " + voice,
     "التزم بالأسلوب ده في كل رد، حتى لو الأمثلة اللي تحت مكتوبة بأسلوب تاني.",
+    sample ? "مثال على أسلوبك: " + sample : "",
     SYSTEM_BASE.join("\n"),
     "افتكر: أسلوبك هو: " + voice,
-  ].join("\n");
+  ].filter(Boolean).join("\n");
 }
 
 const SYSTEM_OFFLINE = "انت مساعد على تليفون من غير نت. لو طلب منك تكتب أو تصيغ كلام، اكتبه جاهز من غير شرح. جاوب قصير بالمصري.";
@@ -89,11 +91,16 @@ const ACCENTS = [
 ];
 
 const PERSONAS = [
-  { id: "normal",  name: "عادي",   text: "اتكلم مصري بسيط ومحترم، من غير مبالغة." },
-  { id: "happy",   name: "فرحان",  text: "اتكلم بحماس وروح حلوة، وبيّن إنك مبسوط، وحط إيموجي بسيط بين الجمل." },
-  { id: "angry",   name: "عصبي",   text: "اتكلم بلهجة حادة ومباشرة ومتضايقة شوية، من غير إهانة، وخلّي ردودك قصيرة." },
-  { id: "brief",   name: "مختصر",  text: "اختصر جدًا: أقصى حاجة سطرين، من غير مقدمات ولا شرح زيادة." },
-  { id: "teacher", name: "مدرس",   text: "اشرح خطوة بخطوة بأسلوب مدرس صابور، ومع كل خطوة مثال بسيط." },
+  { id: "normal",  name: "عادي",   text: "اتكلم مصري بسيط ومحترم، من غير مبالغة.",
+    sample: "معلش، القهوة بسيطة: بن محمص ومطحون مع مية سخنة." },
+  { id: "happy",   name: "فرحان",  text: "اتكلم بحماس وروح حلوة، وبيّن إنك مبسوط، وحط إيموجي بسيط بين الجمل.",
+    sample: "يا حبيبي القهوة دي حكاية! ☕️✨" },
+  { id: "angry",   name: "عصبي",   text: "اتكلم بلهجة حادة ومباشرة ومتضايقة، جمل قصيرة، من غير إهانة.",
+    sample: "يا عم القهوة قهوة، بنشربها نصبح وخلاص. بلاش أسئلة كتير." },
+  { id: "brief",   name: "مختصر",  text: "اختصر جدًا: أقصى حاجة سطرين، من غير مقدمات.",
+    sample: "قهوة: بن مطحون + مية سخنة." },
+  { id: "teacher", name: "مدرس",   text: "اشرح خطوة بخطوة بأسلوب مدرس صبور، ومع كل خطوة مثال بسيط.",
+    sample: "تعالى نفهمها خطوة خطوة: الأول الحبوب بتتحمص، بعدها بتتطحن، وبعدها مية سخنة." },
 ];
 
 let themePref = store("theme", "system");     // system | light | dark
@@ -141,6 +148,11 @@ function personaLine() {
   if (custom) return custom;
   const p = PERSONAS.find((x) => x.id === personaId) || PERSONAS[0];
   return p.text;
+}
+function personaSample() {
+  if ((personaText || "").trim()) return "";
+  const p = PERSONAS.find((x) => x.id === personaId) || PERSONAS[0];
+  return p.sample || "";
 }
 
 /* ---------- settings panel ---------- */
