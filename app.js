@@ -64,6 +64,24 @@ function refreshComposer() {
   if (!busy) setDot(online || modelReady ? "on" : "");
 }
 
+/* ---------- theme ---------- */
+const SUN = '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M19.1 4.9l-1.4 1.4M6.3 17.7l-1.4 1.4"/>';
+const MOON = '<path d="M21 12.8A8.5 8.5 0 1 1 11.2 3a6.6 6.6 0 0 0 9.8 9.8z"/>';
+function applyTheme(t) {
+  document.documentElement.dataset.theme = t;
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) meta.setAttribute("content", t === "dark" ? "#0B0B0C" : "#FBF9F4");
+  const icon = document.getElementById("theme-icon");
+  if (icon) icon.innerHTML = t === "dark" ? SUN : MOON;
+  save("theme", t);
+}
+function initTheme() {
+  const t = store("theme", "dark");
+  applyTheme(t);
+  const btn = document.getElementById("theme");
+  if (btn) btn.onclick = () => applyTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark");
+}
+
 /* ---------- speech ---------- */
 let arVoice = null;
 function pickVoice() {
@@ -509,6 +527,7 @@ el.segOff.onclick = () => {
 
 /* ---------- boot ---------- */
 (async () => {
+  initTheme();
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("./sw.js").catch(() => {});
   if (store("loaded", false)) {
     try {
