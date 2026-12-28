@@ -4,134 +4,199 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>شات</title>
-<meta name="theme-color" content="#F6F1E7">
+<meta name="theme-color" content="#FBF9F4">
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" href="./icon-192.png">
 <link rel="apple-touch-icon" href="./icon-192.png">
 <style>
   :root{
-    --paper:#F6F1E7; --ink:#17140F; --muted:#8A8375; --line:#E2DACA;
-    --card:#FFFDF8; --accent:#C2452D; --accent-soft:#F3E2DA;
+    --bg:#FBF9F4; --surface:#FFFFFF; --ink:#141210; --ink-soft:#6B655C; --line:#E8E2D6;
+    --accent:#C2452D; --accent-soft:#FBEDE8; --ok:#2F7A4F;
+    --r-lg:22px; --r-md:16px; --r-sm:12px;
+    --shadow:0 1px 2px rgba(20,18,16,.04), 0 8px 24px rgba(20,18,16,.05);
   }
-  *{box-sizing:border-box}
+  *{box-sizing:border-box; -webkit-tap-highlight-color:transparent}
   html,body{height:100%}
   body{
-    margin:0; background:var(--paper); color:var(--ink);
+    margin:0; background:var(--bg); color:var(--ink);
     font-family:system-ui,-apple-system,"Noto Naskh Arabic","Droid Arabic Naskh","Segoe UI",sans-serif;
     font-size:16px; line-height:1.7; -webkit-font-smoothing:antialiased;
-    display:flex; flex-direction:column; height:100dvh;
-    padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
+    display:flex; flex-direction:column; height:100dvh; overscroll-behavior:none;
   }
+
+  /* header */
   header{
-    display:flex; align-items:center; gap:8px;
-    padding:12px 16px 10px; border-bottom:1px solid var(--line);
-    background:var(--paper); position:sticky; top:0; z-index:5;
+    padding:calc(10px + env(safe-area-inset-top)) 16px 10px;
+    background:color-mix(in srgb, var(--bg) 88%, transparent);
+    backdrop-filter:saturate(1.4) blur(12px);
+    border-bottom:1px solid var(--line); position:sticky; top:0; z-index:20;
   }
-  header h1{font-size:17px; font-weight:700; margin:0; letter-spacing:0}
-  #dot{width:7px;height:7px;border-radius:50%;background:var(--muted);flex:0 0 auto;margin-inline-start:2px}
-  #dot.on{background:#3E7D4F}
-  #dot.busy{background:var(--accent)}
-  #stat{font-size:12px; color:var(--muted); font-variant-numeric:tabular-nums}
-  #mode{
-    margin-inline-start:auto; font:inherit; font-size:12px; line-height:1;
-    padding:6px 10px; border-radius:999px; border:1px solid var(--line);
-    background:var(--card); color:var(--muted); cursor:pointer;
+  .head-row{display:flex; align-items:center; gap:10px; max-width:680px; margin:0 auto}
+  .brand{display:flex; align-items:baseline; gap:8px}
+  .brand h1{font-size:19px; font-weight:700; margin:0; letter-spacing:-.2px}
+  .brand .sub{font-size:12px; color:var(--ink-soft)}
+  #dot{width:7px;height:7px;border-radius:50%;background:var(--line);flex:0 0 auto;align-self:center}
+  #dot.on{background:var(--ok)} #dot.busy{background:var(--accent)}
+  #stat{margin-inline-start:auto; font-size:12px; color:var(--ink-soft); font-variant-numeric:tabular-nums; white-space:nowrap}
+
+  /* segmented control */
+  .seg{
+    display:flex; gap:2px; padding:3px; margin:10px auto 0; max-width:680px;
+    background:#F0ECE2; border-radius:14px; width:100%;
   }
-  #mode.on{background:var(--accent-soft); color:var(--accent); border-color:#E7C8BC}
-  main{flex:1; overflow-y:auto; padding:16px 16px 8px; -webkit-overflow-scrolling:touch}
-  .wrap{max-width:640px; margin:0 auto}
+  .seg button{
+    flex:1; border:0; background:transparent; font:inherit; font-size:13.5px; font-weight:600;
+    color:var(--ink-soft); padding:8px 6px; border-radius:11px; cursor:pointer; transition:background .16s, color .16s;
+  }
+  .seg button[aria-pressed="true"]{background:var(--surface); color:var(--ink); box-shadow:0 1px 3px rgba(20,18,16,.10)}
+
+  /* main */
+  main{flex:1; overflow-y:auto; padding:18px 16px 8px; -webkit-overflow-scrolling:touch}
+  .wrap{max-width:680px; margin:0 auto; display:flex; flex-direction:column; gap:14px}
 
   /* empty state */
-  #hello{max-width:640px;margin:0 auto;padding:8px 0 0}
-  #hello h2{font-size:22px; line-height:1.5; margin:24px 0 6px; font-weight:700}
-  #hello p{color:var(--muted); margin:0 0 18px; font-size:15px}
-  .chips{display:flex; flex-wrap:wrap; gap:8px}
-  .chip{
-    border:1px solid var(--line); background:var(--card); color:var(--ink);
-    border-radius:999px; padding:8px 14px; font:inherit; font-size:14px; cursor:pointer;
+  #hello{padding:26px 0 8px}
+  #hello .hi{font-size:26px; font-weight:700; line-height:1.45; margin:0 0 6px}
+  #hello .sub{color:var(--ink-soft); font-size:15px; margin:0 0 22px}
+  .cards{display:grid; grid-template-columns:1fr 1fr; gap:10px}
+  .card{
+    text-align:start; background:var(--surface); border:1px solid var(--line); border-radius:var(--r-md);
+    padding:14px; font:inherit; font-size:14px; line-height:1.5; color:var(--ink); cursor:pointer;
+    box-shadow:var(--shadow); transition:transform .12s ease, border-color .12s;
   }
-  .chip:active{background:var(--accent-soft)}
+  .card:active{transform:scale(.985); border-color:#DCD3C2}
+  .card b{display:block; font-size:13px; color:var(--accent); margin-bottom:4px; font-weight:700}
 
   /* messages */
-  .row{display:flex; margin:0 0 12px}
-  .row.me{justify-content:flex-start}
-  .row.ai{justify-content:flex-end}
+  .msg{display:flex; flex-direction:column; max-width:100%}
+  .msg.me{align-items:flex-start}
+  .msg.ai{align-items:flex-end}
   .bubble{
-    max-width:86%; padding:10px 14px; border-radius:16px; white-space:pre-wrap;
-    word-wrap:break-word; overflow-wrap:anywhere;
+    max-width:88%; padding:12px 16px; border-radius:var(--r-lg); font-size:15.5px; line-height:1.85;
+    white-space:pre-wrap; word-wrap:break-word; overflow-wrap:anywhere; cursor:default;
+    animation:in .18s ease-out;
   }
-  .row.me .bubble{background:var(--accent); color:#FFF8F2; border-bottom-right-radius:6px}
-  .row.ai .bubble{background:var(--card); border:1px solid var(--line); border-bottom-left-radius:6px}
-  .bubble code{background:#0000000d; padding:1px 4px; border-radius:4px; font-size:.92em}
-  .bubble .cursor{display:inline-block; width:7px; height:1em; background:currentColor; vertical-align:-2px; animation:bl 1s steps(1) infinite}
-  @keyframes bl{50%{opacity:0}}
+  @keyframes in{from{opacity:0; transform:translateY(4px)}to{opacity:1; transform:none}}
+  .msg.me .bubble{background:var(--accent); color:#FFF9F5; border-bottom-right-radius:8px}
+  .msg.ai .bubble{background:var(--surface); border:1px solid var(--line); border-bottom-left-radius:8px; box-shadow:var(--shadow)}
+  .quote{
+    font-size:12.5px; color:var(--ink-soft); border-inline-start:3px solid var(--line);
+    padding:2px 8px; margin-bottom:6px; border-radius:4px; max-width:100%;
+    overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+  }
+  .msg.me .quote{color:#FFE7DE; border-color:#ffffff55}
 
-  /* setup card */
-  #setup{max-width:640px; margin:0 auto}
-  .card{border:1px solid var(--line); background:var(--card); border-radius:18px; padding:18px}
-  .card h3{margin:0 0 6px; font-size:17px}
-  .card p{margin:0 0 14px; color:var(--muted); font-size:14px; line-height:1.65}
-  .btn{
-    display:inline-flex; align-items:center; justify-content:center; gap:8px;
-    width:100%; padding:14px 18px; border:0; border-radius:12px;
-    background:var(--accent); color:#FFF8F2; font:inherit; font-weight:700; font-size:16px; cursor:pointer;
+  /* typing */
+  .typing{display:inline-flex; gap:4px; align-items:center; height:20px}
+  .typing i{width:6px;height:6px;border-radius:50%;background:var(--ink-soft);opacity:.35;animation:tp 1.1s infinite}
+  .typing i:nth-child(2){animation-delay:.15s} .typing i:nth-child(3){animation-delay:.3s}
+  @keyframes tp{0%,60%,100%{opacity:.25; transform:translateY(0)}30%{opacity:.9; transform:translateY(-3px)}}
+  .waiting{font-size:12px; color:var(--ink-soft); margin-top:6px}
+
+  /* action row */
+  .acts{display:flex; gap:2px; margin-top:4px; opacity:0; transform:translateY(-2px); transition:opacity .16s, transform .16s; pointer-events:none}
+  .msg.show-acts .acts{opacity:1; transform:none; pointer-events:auto}
+  .act{
+    border:0; background:transparent; color:var(--ink-soft); font:inherit; font-size:12.5px;
+    padding:6px 9px; border-radius:9px; cursor:pointer; display:inline-flex; align-items:center; gap:5px;
   }
-  .btn[disabled]{opacity:.55}
-  .btn.ghost{background:transparent; color:var(--ink); border:1px solid var(--line); font-weight:500}
-  .bar{height:8px; border-radius:99px; background:#0000000f; overflow:hidden; margin:12px 0 8px}
-  .bar i{display:block; height:100%; width:0; background:var(--accent); transition:width .25s}
-  .meta{font-size:12.5px; color:var(--muted); font-variant-numeric:tabular-nums; display:flex; justify-content:space-between}
-  .note{margin-top:12px; font-size:12.5px; color:var(--muted)}
-  .disc{margin:12px 0 0; font-size:11.5px; line-height:1.6; color:var(--muted)}
+  .act:active{background:#0000000a}
+  .act svg{width:14px;height:14px;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
 
   /* composer */
-  footer{padding:8px 12px calc(10px + env(safe-area-inset-bottom)); background:var(--paper); border-top:1px solid var(--line)}
-  .composer{max-width:640px; margin:0 auto; display:flex; align-items:flex-end; gap:8px}
+  footer{
+    padding:8px 12px calc(10px + env(safe-area-inset-bottom));
+    background:color-mix(in srgb, var(--bg) 92%, transparent); backdrop-filter:blur(10px);
+    border-top:1px solid var(--line); position:sticky; bottom:0; z-index:20;
+  }
+  .composer{max-width:680px; margin:0 auto}
+  .replybar{
+    display:none; align-items:center; gap:8px; margin-bottom:8px; padding:8px 12px;
+    background:var(--accent-soft); border-radius:var(--r-sm); font-size:12.5px; color:var(--ink-soft);
+  }
+  .replybar.show{display:flex}
+  .replybar span{flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+  .replybar button{border:0;background:transparent;color:var(--ink-soft);font-size:16px;cursor:pointer;padding:0 4px}
+  .inputrow{display:flex; align-items:flex-end; gap:8px}
+  .field{
+    flex:1; display:flex; align-items:flex-end; background:var(--surface); border:1px solid var(--line);
+    border-radius:var(--r-lg); padding:6px 6px 6px 12px; box-shadow:var(--shadow); transition:border-color .15s;
+  }
+  .field:focus-within{border-color:#D8CDBA}
   textarea{
-    flex:1; resize:none; border:1px solid var(--line); background:var(--card); color:var(--ink);
-    border-radius:14px; padding:11px 14px; font:inherit; font-size:16px; line-height:1.5;
-    max-height:132px; min-height:48px; outline:none;
+    flex:1; resize:none; border:0; background:transparent; color:var(--ink); font:inherit; font-size:16px;
+    line-height:1.6; padding:9px 4px; max-height:140px; min-height:28px; outline:none;
   }
-  textarea:focus{border-color:#CFC4AE}
   #send{
-    width:48px; height:48px; flex:0 0 auto; border:0; border-radius:14px;
-    background:var(--accent); color:#FFF8F2; font-size:20px; cursor:pointer;
+    width:42px;height:42px; flex:0 0 auto; border:0; border-radius:50%; background:var(--accent);
+    color:#FFF9F5; display:grid; place-items:center; cursor:pointer; transition:opacity .15s, transform .1s;
   }
-  #send[disabled]{opacity:.45}
+  #send:active{transform:scale(.94)}
+  #send[disabled]{opacity:.4}
+  #send svg{width:19px;height:19px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+  .editbar{display:none; align-items:center; gap:8px; margin-bottom:8px; font-size:12.5px; color:var(--accent)}
+  .editbar.show{display:flex}
+  .editbar button{border:0;background:transparent;color:var(--ink-soft);font-size:12.5px;cursor:pointer;text-decoration:underline}
+
+  /* setup */
+  #setup .panel{background:var(--surface); border:1px solid var(--line); border-radius:var(--r-lg); padding:20px; box-shadow:var(--shadow)}
+  #setup h3{margin:0 0 6px; font-size:18px}
+  #setup p{margin:0 0 16px; color:var(--ink-soft); font-size:14px; line-height:1.7}
+  .btn{
+    display:flex; align-items:center; justify-content:center; width:100%; padding:14px 18px;
+    border:0; border-radius:14px; background:var(--accent); color:#FFF9F5; font:inherit; font-weight:700; font-size:15.5px; cursor:pointer;
+  }
+  .btn[disabled]{opacity:.6}
+  .btn.ghost{background:transparent; color:var(--ink); border:1px solid var(--line); font-weight:600; margin-top:8px}
+  .bar{height:6px; border-radius:99px; background:#0000000d; overflow:hidden; margin:14px 0 8px}
+  .bar i{display:block; height:100%; width:0; background:var(--accent); transition:width .25s}
+  .meta{display:flex; justify-content:space-between; font-size:12px; color:var(--ink-soft); font-variant-numeric:tabular-nums}
+  .note{margin-top:12px; font-size:12.5px; color:var(--ink-soft); line-height:1.6}
+  .disc{margin:14px 0 0; font-size:11.5px; line-height:1.7; color:var(--ink-soft)}
   .hidden{display:none!important}
 </style>
 </head>
 <body>
 <header>
-  <h1>شات</h1>
-  <span id="dot" title="الحالة"></span>
-  <span id="stat"></span>
+  <div class="head-row">
+    <div class="brand"><h1>شات</h1><span class="sub" id="sub">مساعدك على التليفون</span></div>
+    <span id="dot"></span>
+    <span id="stat"></span>
+  </div>
+  <div class="seg" role="group" aria-label="الوضع">
+    <button id="seg-online" aria-pressed="false">أونلاين</button>
+    <button id="seg-offline" aria-pressed="true">أوفلاين</button>
+  </div>
 </header>
 
-<main id="main">
-  <div class="wrap" id="thread"></div>
-</main>
+<main id="main"><div class="wrap" id="thread"></div></main>
 
 <footer>
   <div class="composer">
-    <textarea id="input" rows="1" placeholder="اكتب هنا…" enterkeyhint="send" autocomplete="off"></textarea>
-    <button id="send" aria-label="ابعت" disabled>↑</button>
+    <div class="replybar" id="replybar"><span id="replytext"></span><button id="replycancel" aria-label="إلغاء">×</button></div>
+    <div class="editbar" id="editbar">بتعدّل رسالتك… <button id="editcancel">إلغاء</button></div>
+    <div class="inputrow">
+      <div class="field">
+        <textarea id="input" rows="1" placeholder="اكتب هنا…" enterkeyhint="send" autocomplete="off"></textarea>
+        <button id="send" aria-label="ابعت" disabled>
+          <svg viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
+        </button>
+      </div>
+    </div>
   </div>
 </footer>
 
 <template id="tpl-setup">
-  <div id="setup">
-    <div class="card">
-      <h3>جهّز الشات مرة واحدة</h3>
-      <p>الموديل هيتنزّل على تليفونك ويفضل محفوظ. بعد كده الشات يشتغل عادي من غير نت خالص.</p>
-      <div id="pick"></div>
-      <div class="bar"><i id="prog"></i></div>
-      <div class="meta"><span id="pct">0%</span><span id="mb"></span></div>
-      <div class="note" id="note"></div>
-    </div>
-  </div>
+  <div id="setup"><div class="panel">
+    <h3>جهّز الشات مرة واحدة</h3>
+    <p>الموديل هيتنزّل على تليفونك ويفضل محفوظ. بعد كده الشات يشتغل من غير نت خالص.</p>
+    <div id="pick"></div>
+    <div class="bar"><i id="prog"></i></div>
+    <div class="meta"><span id="pct">0%</span><span id="mb"></span></div>
+    <div class="note" id="note"></div>
+  </div></div>
 </template>
 
-<script type="module" src="./app.js?v=11"></script>
+<script type="module" src="./app.js?v=12"></script>
 </body>
 </html>
