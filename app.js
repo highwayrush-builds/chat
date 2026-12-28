@@ -38,6 +38,9 @@ let online = store.get("online", false);
 /* ---------- ui ---------- */
 function setDot(state) { el.dot.className = state || ""; }
 function setStat(t) { el.stat.textContent = t || ""; }
+function plain(t) {
+  return (t || "").replace(/\*\*/g, "").replace(/^#{1,6}\s*/gm, "").replace(/^\s*[\*\-]\s+/gm, "• ");
+}
 function scrollDown() { el.main.scrollTop = el.main.scrollHeight; }
 function canSend() { return !busy && el.input.value.trim() && (online || modelReady); }
 function refreshComposer() {
@@ -266,7 +269,7 @@ async function ask(text) {
   setBusy(true);
 
   let out = "";
-  const paint = (t) => { bubble.textContent = t; bubble.appendChild(cursor); scrollDown(); };
+  const paint = (t) => { bubble.textContent = plain(t); bubble.appendChild(cursor); scrollDown(); };
 
   try {
     if (online) {
@@ -308,7 +311,7 @@ async function ask(text) {
     out = (out ? out + "\n\n" : "") + "حصلت مشكلة: " + (e && e.message ? e.message : String(e));
   }
 
-  bubble.textContent = out.trim();
+  bubble.textContent = plain(out.trim());
   history.push({ role: "assistant", content: out.trim() });
   store.set("hist", history);
   scrollDown();
