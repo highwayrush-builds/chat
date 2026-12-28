@@ -16,7 +16,7 @@ const PROVIDERS = [
   },
 ];
 
-const SYSTEM_ONLINE = [
+const SYSTEM_BASE = [
   "انت مساعد مصري على تليفون المستخدم. اتكلم مصري بسيط. اكتب عربي بس، وماتكتبش أي كلمة إنجليزية.",
   "خليك قصير: أقصى رد ٣ جمل إلا لو طلب تفصيل.",
   "لو طلب منك تكتب رسالة، اكتب الرسالة بس، جاهزة للنسخ، من غير أي مقدمة ولا تعليق ولا شرح.",
@@ -26,7 +26,18 @@ const SYSTEM_ONLINE = [
   "مثال 2:",
   "المستخدم: يعني ايه فيتامين د؟",
   "الرد: فيتامين د بيساعد الجسم يمتص الكالسيوم وبيبني العظام. أهم مصدر الشمس، وكمان السمك والبيض والحليب المدعم.",
-].join("\n");
+];
+// the voice instruction goes first and is repeated at the end, because the worked examples above
+// otherwise win and every preset ends up sounding the same
+function systemOnline() {
+  const voice = personaLine();
+  return [
+    "أسلوب كلامك: " + voice,
+    "التزم بالأسلوب ده في كل رد، حتى لو الأمثلة اللي تحت مكتوبة بأسلوب تاني.",
+    SYSTEM_BASE.join("\n"),
+    "افتكر: أسلوبك هو: " + voice,
+  ].join("\n");
+}
 
 const SYSTEM_OFFLINE = "انت مساعد على تليفون من غير نت. لو طلب منك تكتب أو تصيغ كلام، اكتبه جاهز من غير شرح. جاوب قصير بالمصري.";
 const NO_LOOKUP = "أنا شغال أوفلاين ومعنديش نت ولا معلومات حديثة، فمش هقدر أجاوب على ده من غير ما أخترع. لو معاك نت حوّل على وضع أونلاين من فوق وأنا أسأل.";
@@ -383,7 +394,7 @@ async function streamOnline(messages, onDelta) {
 }
 
 function onlineMessages(userText, quote) {
-  const msgs = [{ role: "system", content: SYSTEM_ONLINE + "\nأسلوبك: " + personaLine() }];
+  const msgs = [{ role: "system", content: systemOnline() }];
   for (const m of history.slice(-8)) msgs.push({ role: m.role === "user" ? "user" : "assistant", content: m.content });
   msgs.push({ role: "user", content: quote ? `(ردًا على: ${quote})\n${userText}` : userText });
   return msgs;
