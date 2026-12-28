@@ -9,11 +9,20 @@ const CPU_URL = new URLSearchParams(location.search).get("murl") ||
 // Free, keyless providers. Each must accept an anonymous browser POST with CORS open.
 // Add or reorder here — the app tries them in order and falls through on a limit or an error.
 const WORKER_URL = "https://chat-proxy.youyouigm12345.workers.dev/";
+const MODELS = [
+  { id: "groq-120b",    label: "جي بي تي ١٢٠",  hint: "openai/gpt-oss-120b · Groq" },
+  { id: "groq-20b",     label: "جي بي تي ٢٠",   hint: "openai/gpt-oss-20b · Groq" },
+  { id: "groq-qwen",    label: "كوين",           hint: "qwen/qwen3.8-27b · Groq" },
+  { id: "cf-120b",      label: "كلودفلير ١٢٠",  hint: "@cf/openai/gpt-oss-120b" },
+  { id: "cf-llama",     label: "لاما ٧٠",        hint: "@cf/meta/llama-3.3-70b-instruct-fp8-fast" },
+  { id: "cf-qwen",      label: "كوين CF",        hint: "@cf/qwen/qwen3.8-27b" },
+  { id: "pollinations", label: "بوليناشنز",      hint: "openai-fast · Pollinations" },
+];
 const PROVIDERS = [
   {
     id: "worker",
     url: WORKER_URL,
-    body: (messages) => ({ messages }),
+    body: (messages) => ({ model: modelId, messages }),
   },
   {
     id: "pollinations",
@@ -63,6 +72,8 @@ let wllama = null, modelReady = false, busy = false;
 let history = store("hist", []);
 let online = store("online", false);
 let replyTo = null;      // {index, text}
+let modelId = store("model", "groq-120b");
+if (!MODELS.some((m) => m.id === modelId)) modelId = "groq-120b";
 let editIndex = null;    // index being edited
 
 function store(k, d) { try { const v = localStorage.getItem("chat." + k); return v ? JSON.parse(v) : d; } catch { return d; } }
@@ -163,6 +174,28 @@ function personaSample() {
   return p.sample || "";
 }
 
+function paintModels() {
+  const box = document.getElementById("models");
+  if (!box) return;
+  box.innerHTML = "";
+  MODELS.forEach((m) => {
+    const b = document.createElement("button");
+    b.className = "chip";
+    b.type = "button";
+    b.textContent = m.label;
+    b.title = m.hint;
+    b.setAttribute("aria-pressed", String(m.id === modelId));
+    b.onclick = () => {
+      if (m.id === modelId) return;
+      modelId = m.id; save("model", modelId);
+      history.push({ role: "note", content: "اتحوّلت لموديل: " + m.label });
+      save("hist", history);
+      paintModels(); render(); refreshComposer();
+    };
+    box.appendChild(b);
+  });
+}
+
 /* ---------- settings panel ---------- */
 function paintSettings() {
   const seg = document.getElementById("theme-seg");
@@ -248,7 +281,14 @@ const ICON = {
 function render() {
   el.thread.innerHTML = "";
   if (!history.length) { hello(); return; }
-  history.forEach((m, i) => el.thread.appendChild(bubbleEl(m, i)));
+  history.forEach((m, i) => {
+    if (m.role === "note") {
+      const n = document.createElement("div");
+      n.className = "note";
+      n.textContent = m.content;
+      el.thread.appendChild(n);
+    } else el.thread.appendChild(bubbleEl(m, i));
+  });
   scrollDown();
 }
 
@@ -428,7 +468,7 @@ async function streamOnline(messages, onDelta) {
 
 function onlineMessages(userText, quote) {
   const msgs = [{ role: "system", content: systemOnline() }];
-  for (const m of history.slice(-8)) msgs.push({ role: m.role === "user" ? "user" : "assistant", content: m.content });
+  for (const m of history.slice(-8)) { if (m.role === "note") continue; msgs.push({ role: m.role === "user" ? "user" : "assistant", content: m.content }); }
   msgs.push({ role: "user", content: quote ? `(ردًا على: ${quote})\n${userText}` : userText });
   msgs.push({ role: "system", content: "افتكر: عربي مصري بس، ممنوع أي كلمة إنجليزية، وممنوع تعرّف بنفسك أو تذكر اسم موديل." });
   return msgs;
@@ -745,6 +785,7 @@ el.segOff.onclick = () => {
 /* ---------- boot ---------- */
 (async () => {
   initSettings();
+  paintModels();
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("./sw.js").catch(() => {});
   const stored = await findModelFile();
   if (stored) {
