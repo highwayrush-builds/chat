@@ -1,14 +1,20 @@
-// شات — offline-first chat. Local model (WASM/llama.cpp) when offline, keyless free endpoint when online.
-const WLLAMA_URL = `https://cdn.jsdelivr.net/npm/@wllama/wllama@4.1.0/esm/index.js`;
-const WLLAMA_WASM = `https://cdn.jsdelivr.net/npm/@wllama/wllama@4.1.0/esm/wasm/wllama.wasm`;
-const ONLINE_URL = "https://text.pollinations.ai/openai";
+// شات — offline-first chat. Local model (WASM) when offline, keyless free providers when online.
+const WLLAMA_URL = "https://cdn.jsdelivr.net/npm/@wllama/wllama@4.1.0/esm/index.js";
+const WLLAMA_WASM = "https://cdn.jsdelivr.net/npm/@wllama/wllama@4.1.0/esm/wasm/wllama.wasm";
 
 const CPU_MODEL = { repo: "unsloth/Qwen3-0.6B-GGUF", file: "Qwen3-0.6B-Q4_K_M.gguf", size: "~400 ميجا" };
 const CPU_URL = new URLSearchParams(location.search).get("murl") ||
   `https://huggingface.co/${CPU_MODEL.repo}/resolve/main/${CPU_MODEL.file}`;
 
-// The local model is too small to hold a long instruction, so this stays short.
-const SYSTEM_OFFLINE = "انت مساعد على تليفون من غير نت. لو طلب منك تكتب أو تصيغ كلام، اكتبه جاهز من غير شرح. جاوب قصير بالمصري.";
+// Free, keyless providers. Each must accept an anonymous browser POST with CORS open.
+// Add or reorder here — the app tries them in order and falls through on a limit or an error.
+const PROVIDERS = [
+  {
+    id: "pollinations",
+    url: "https://text.pollinations.ai/openai",
+    body: (messages) => ({ model: "openai", messages, max_tokens: 700, temperature: 0.5, stream: true }),
+  },
+];
 
 const SYSTEM_ONLINE = [
   "انت مساعد مصري على تليفون المستخدم. اتكلم مصري بسيط وقصير. اكتب عربي بس، وماتكتبش أي كلمة إنجليزية.",
@@ -21,126 +27,359 @@ const SYSTEM_ONLINE = [
   "الرد: فيتامين د بيساعد الجسم يمتص الكالسيوم وبيبني العظام. أهم مصدر الشمس، وكمان السمك والبيض والحليب المدعم.",
 ].join("\n");
 
-const NO_LOOKUP = "أنا شغال أوفلاين ومعنديش نت ولا معلومات حديثة، فمش هقدر أجاوب على ده من غير ما أخترع. لو معاك نت شغّل الوضع الأونلاين من فوق وأنا أسأل.";
+const SYSTEM_OFFLINE = "انت مساعد على تليفون من غير نت. لو طلب منك تكتب أو تصيغ كلام، اكتبه جاهز من غير شرح. جاوب قصير بالمصري.";
+const NO_LOOKUP = "أنا شغال أوفلاين ومعنديش نت ولا معلومات حديثة، فمش هقدر أجاوب على ده من غير ما أخترع. لو معاك نت حوّل على وضع أونلاين من فوق وأنا أسأل.";
 
 const $ = (s) => document.querySelector(s);
-const el = { thread: $("#thread"), main: $("#main"), input: $("#input"), send: $("#send"), stat: $("#stat"), dot: $("#dot") };
-
-const params = new URLSearchParams(location.search);
-
-let wllama = null;
-let modelReady = false;
-let busy = false;
-let history = [];
-
-const store = {
-  get(k, d) { try { const v = localStorage.getItem("chat." + k); return v ? JSON.parse(v) : d; } catch { return d; } },
-  set(k, v) { try { localStorage.setItem("chat." + k, JSON.stringify(v)); } catch {} },
+const el = {
+  thread: $("#thread"), main: $("#main"), input: $("#input"), send: $("#send"),
+  stat: $("#stat"), dot: $("#dot"), sub: $("#sub"), replybar: $("#replybar"),
+  replytext: $("#replytext"), editbar: $("#editbar"), segOn: $("#seg-online"), segOff: $("#seg-offline"),
 };
-history = store.get("hist", []);
-let online = store.get("online", false);
 
-/* ---------- ui ---------- */
-function setDot(state) { el.dot.className = state || ""; }
-function setStat(t) { el.stat.textContent = t || ""; }
+let wllama = null, modelReady = false, busy = false;
+let history = store("hist", []);
+let online = store("online", false);
+let replyTo = null;      // {index, text}
+let editIndex = null;    // index being edited
+
+function store(k, d) { try { const v = localStorage.getItem("chat." + k); return v ? JSON.parse(v) : d; } catch { return d; } }
+function save(k, v) { try { localStorage.setItem("chat." + k, JSON.stringify(v)); } catch {} }
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const uid = () => Math.random().toString(36).slice(2, 9);
+
+/* ---------- small helpers ---------- */
 function plain(t) {
   return (t || "").replace(/\*\*/g, "").replace(/^#{1,6}\s*/gm, "").replace(/^\s*[\*\-]\s+/gm, "• ");
 }
+function setDot(s) { el.dot.className = s || ""; }
+function setStat(t) { el.stat.textContent = t || ""; }
 function scrollDown() { el.main.scrollTop = el.main.scrollHeight; }
 function canSend() { return !busy && el.input.value.trim() && (online || modelReady); }
 function refreshComposer() {
   el.send.disabled = !canSend();
-  const pill = $("#mode");
-  if (pill) {
-    pill.textContent = online ? "أونلاين" : "أوفلاين";
-    pill.classList.toggle("on", online);
-  }
-  if (!busy) setDot(online ? "on" : modelReady ? "on" : "");
-  if (!busy) setStat(online ? "نت" : modelReady ? "" : "");
+  el.segOn.setAttribute("aria-pressed", String(online));
+  el.segOff.setAttribute("aria-pressed", String(!online));
+  el.sub.textContent = online ? "على النت" : modelReady ? "من غير نت" : "مساعدك على التليفون";
+  if (!busy) setDot(online || modelReady ? "on" : "");
 }
-function setBusy(b) { busy = b; setDot(b ? "busy" : online || modelReady ? "on" : ""); refreshComposer(); }
 
-function addRow(who, text) {
-  const row = document.createElement("div");
-  row.className = "row " + (who === "user" ? "me" : "ai");
+/* ---------- speech ---------- */
+let arVoice = null;
+function pickVoice() {
+  const vs = window.speechSynthesis ? speechSynthesis.getVoices() : [];
+  arVoice = vs.find((v) => /^ar/i.test(v.lang)) || null;
+  document.querySelectorAll(".act[data-a=speak]").forEach((b) => { b.style.display = arVoice ? "" : "none"; });
+}
+if ("speechSynthesis" in window) { pickVoice(); speechSynthesis.onvoiceschanged = pickVoice; }
+
+function speak(text) {
+  if (!arVoice || !text) return;
+  speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(text);
+  u.voice = arVoice; u.lang = arVoice.lang; u.rate = 0.98;
+  speechSynthesis.speak(u);
+}
+
+/* ---------- rendering ---------- */
+const ICON = {
+  copy: '<svg viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h8"/></svg>',
+  speak: '<svg viewBox="0 0 24 24"><path d="M11 5 6 9H3v6h3l5 4z"/><path d="M16 9a4 4 0 0 1 0 6"/></svg>',
+  again: '<svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-3-6.7"/><path d="M21 4v5h-5"/></svg>',
+  share: '<svg viewBox="0 0 24 24"><path d="M12 16V4"/><path d="m7 9 5-5 5 5"/><path d="M5 20h14"/></svg>',
+  reply: '<svg viewBox="0 0 24 24"><path d="M9 7 4 12l5 5"/><path d="M4 12h9a6 6 0 0 1 6 6v1"/></svg>',
+  edit: '<svg viewBox="0 0 24 24"><path d="M4 20h4l10-10-4-4L4 16z"/></svg>',
+};
+
+function render() {
+  el.thread.innerHTML = "";
+  if (!history.length) { hello(); return; }
+  history.forEach((m, i) => el.thread.appendChild(bubbleEl(m, i)));
+  scrollDown();
+}
+
+function bubbleEl(m, i) {
+  const wrap = document.createElement("div");
+  wrap.className = "msg " + (m.role === "user" ? "me" : "ai");
+  wrap.dataset.i = i;
+
   const b = document.createElement("div");
   b.className = "bubble";
-  b.textContent = text;
-  row.appendChild(b);
-  el.thread.appendChild(row);
-  scrollDown();
-  return b;
-}
-function renderHistory() {
-  el.thread.innerHTML = "";
-  for (const m of history) addRow(m.role === "user" ? "user" : "ai", m.content);
+  if (m.quote) {
+    const q = document.createElement("div");
+    q.className = "quote";
+    q.textContent = m.quote;
+    b.appendChild(q);
+  }
+  const t = document.createElement("span");
+  t.className = "txt";
+  t.textContent = plain(m.content);
+  b.appendChild(t);
+  wrap.appendChild(b);
+
+  const acts = document.createElement("div");
+  acts.className = "acts";
+  const add = (a, label, icon, fn) => {
+    const btn = document.createElement("button");
+    btn.className = "act"; btn.dataset.a = a;
+    btn.innerHTML = icon + "<span>" + label + "</span>";
+    btn.onclick = (e) => { e.stopPropagation(); fn(); };
+    acts.appendChild(btn);
+  };
+  add("copy", "نسخ", ICON.copy, () => copy(m.content));
+  if (m.role === "assistant") {
+    add("speak", "اسمع", ICON.speak, () => speak(m.content));
+    add("again", "تاني", ICON.again, () => regenerate(i));
+    add("share", "شارك", ICON.share, () => share(m.content));
+  } else {
+    add("edit", "تعديل", ICON.edit, () => startEdit(i));
+  }
+  add("reply", "رد", ICON.reply, () => startReply(i));
+  wrap.appendChild(acts);
+
+  b.onclick = () => {
+    const open = document.querySelector(".msg.show-acts");
+    if (open && open !== wrap) open.classList.remove("show-acts");
+    wrap.classList.toggle("show-acts");
+  };
+  return wrap;
 }
 
-/* ---------- mode pill ---------- */
-function mountPill() {
-  if ($("#mode")) return;
-  const pill = document.createElement("button");
-  pill.id = "mode";
-  pill.onclick = () => {
-    online = !online;
-    store.set("online", online);
-    refreshComposer();
-    if (online && !navigator.onLine) {
-      addRow("ai", "التليفون مش على النت دلوقتي، فالوضع الأونلاين مش هيشتغل.");
+function hello() {
+  const d = document.createElement("div");
+  d.id = "hello";
+  d.innerHTML = `<div class="hi">إزيك 👋<br>أقدر أساعدك في ايه؟</div>
+    <p class="sub">${online ? "على النت: أسأل وأجاوب وأكتب." : "من غير نت: بكتب وأصيغ، وبقول مش عارف لو مش متأكد."}</p>
+    <div class="cards">
+      <button class="card"><b>رسالة</b>اكتب لي رسالة قصيرة لصاحبي أقوله هتأخر</button>
+      <button class="card"><b>صياغة</b>صيغ لي كلام بأدب لصاحب المحل</button>
+      <button class="card"><b>سؤال</b>${online ? "يعني ايه فيتامين د وبيجي منين؟" : "لخص لي كلام في سطرين"}</button>
+      <button class="card"><b>أفكار</b>اقترح ٣ أفكار لفيديو قصير</button>
+    </div>`;
+  d.querySelectorAll(".card").forEach((c) => (c.onclick = () => {
+    const txt = c.textContent.replace(/^(رسالة|صياغة|سؤال|أفكار)/, "").trim();
+    el.input.value = txt;
+    el.input.dispatchEvent(new Event("input"));
+    el.input.focus();
+  }));
+  el.thread.appendChild(d);
+}
+
+/* ---------- message actions ---------- */
+async function copy(text) {
+  try { await navigator.clipboard.writeText(text); flash("اتنسخت"); } catch { flash("مش عارف أنسخ"); }
+}
+async function share(text) {
+  if (navigator.share) { try { await navigator.share({ text }); return; } catch {} }
+  copy(text);
+}
+function flash(msg) {
+  const t = document.createElement("div");
+  t.className = "waiting";
+  t.textContent = msg;
+  el.main.appendChild(t);
+  setTimeout(() => t.remove(), 1200);
+}
+function startReply(i) {
+  replyTo = { index: i, text: history[i].content.slice(0, 120) };
+  el.replytext.textContent = replyTo.text;
+  el.replybar.classList.add("show");
+  el.input.focus();
+}
+function cancelReply() { replyTo = null; el.replybar.classList.remove("show"); }
+function startEdit(i) {
+  editIndex = i;
+  el.input.value = history[i].content;
+  el.input.dispatchEvent(new Event("input"));
+  el.editbar.classList.add("show");
+  el.input.focus();
+}
+function cancelEdit() { editIndex = null; el.editbar.classList.remove("show"); el.input.value = ""; el.input.dispatchEvent(new Event("input")); }
+async function regenerate(i) {
+  if (busy) return;
+  history = history.slice(0, i);            // drop this answer (and anything after)
+  save("hist", history);
+  render();
+  const lastUser = [...history].reverse().find((m) => m.role === "user");
+  if (lastUser) await generate(lastUser.content);
+}
+
+/* ---------- providers ---------- */
+async function streamOnline(messages, onDelta) {
+  let lastErr = null;
+  for (const p of PROVIDERS) {
+    let res;
+    try {
+      res = await fetch(p.url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(p.body(messages)),
+      });
+    } catch (e) { lastErr = e; continue; }
+
+    if (res.status === 402 || res.status === 429) {
+      let wait = 45;
+      try {
+        const j = await res.json();
+        const m = (j && j.error && j.error.message) || "";
+        const mm = m.match(/after (\d+)s/);
+        if (mm) wait = parseInt(mm[1], 10);
+      } catch {}
+      lastErr = Object.assign(new Error("limit"), { wait });
+      continue;
     }
-    if (!online && !modelReady) showSetup();
+    if (!res.ok) { lastErr = new Error("http " + res.status); continue; }
+
+    const reader = res.body.getReader();
+    const dec = new TextDecoder();
+    let buf = "", got = false;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      let idx;
+      while ((idx = buf.indexOf("\n\n")) >= 0) {
+        const chunk = buf.slice(0, idx);
+        buf = buf.slice(idx + 2);
+        for (const line of chunk.split("\n")) {
+          if (!line.startsWith("data:")) continue;
+          const data = line.slice(5).trim();
+          if (!data || data === "[DONE]") continue;
+          try {
+            const j = JSON.parse(data);
+            const d = j.choices && j.choices[0] && j.choices[0].delta && j.choices[0].delta.content;
+            if (d) { got = true; onDelta(d); }
+          } catch {}
+        }
+      }
+    }
+    if (got) return;
+    lastErr = new Error("empty");
+  }
+  throw lastErr || new Error("no provider");
+}
+
+function onlineMessages(userText, quote) {
+  const msgs = [{ role: "system", content: SYSTEM_ONLINE }];
+  for (const m of history.slice(-8)) msgs.push({ role: m.role === "user" ? "user" : "assistant", content: m.content });
+  msgs.push({ role: "user", content: quote ? `(ردًا على: ${quote})\n${userText}` : userText });
+  return msgs;
+}
+function localMessages(userText) {
+  const msgs = [{ role: "system", content: SYSTEM_OFFLINE }];
+  for (const m of history.slice(-4)) msgs.push({ role: m.role === "user" ? "user" : "assistant", content: m.content });
+  msgs.push({ role: "user", content: userText });
+  return msgs;
+}
+function looksFactual(t) {
+  const s = t.trim();
+  const asks = /[؟?]\s*$/.test(s) || /^(ايه|إيه|يعني ايه|يعني إيه|مين|امتى|إمتى|فين|كام|ليه|ازاي|إزاي|هل)\b/.test(s);
+  const writing = /(اكتب|اكتبلي|صيغ|صيغلي|رتب|لخص|ترجم|عدل|حول|اقترح|عايز رسالة)/.test(s);
+  return asks && !writing;
+}
+
+/* ---------- generate ---------- */
+async function generate(text, quote) {
+  busy = true; setDot("busy"); refreshComposer();
+
+  const aiIndex = history.length;
+  history.push({ role: "assistant", content: "", quote: null });
+  const wrap = bubbleEl(history[aiIndex], aiIndex);
+  wrap.classList.add("ai");
+  el.thread.appendChild(wrap);
+  const txt = wrap.querySelector(".txt");
+  const typing = document.createElement("div");
+  typing.className = "typing";
+  typing.innerHTML = "<i></i><i></i><i></i>";
+  txt.replaceChildren(typing);
+  const wait = document.createElement("div");
+  wait.className = "waiting";
+  wait.textContent = online ? "بيفكر…" : "";
+  wrap.appendChild(wait);
+  scrollDown();
+
+  let out = "";
+  const onDelta = (d) => {
+    out += d;
+    typing.remove();
+    txt.textContent = plain(out);
+    scrollDown();
   };
-  el.stat.parentNode.insertBefore(pill, el.stat);
-}
 
-/* ---------- setup ---------- */
-function showSetup() {
-  const tpl = document.getElementById("tpl-setup").content.cloneNode(true);
-  el.thread.innerHTML = "";
-  el.thread.appendChild(tpl);
-  const pick = $("#pick"), note = $("#note");
-  const btn = document.createElement("button");
-  btn.className = "btn";
-  btn.textContent = "نزّل الموديل " + CPU_MODEL.size;
-  pick.appendChild(btn);
-  note.textContent = "مرة واحدة بس، وبعدها يشتغل من غير نت. بيجاوب لما يكون متأكد، وبيقول مش عارف بدل ما يخترع.";
-  btn.onclick = () => loadModel(btn, note);
-
-  const alt = document.createElement("button");
-  alt.className = "btn ghost";
-  alt.style.marginTop = "8px";
-  alt.textContent = "أو كلّمه على النت من غير تنزيل (مجاني، رد كل 45 ثانية)";
-  alt.onclick = () => {
-    online = true; store.set("online", true);
-    el.thread.innerHTML = "";
-    hello(); refreshComposer(); el.input.focus();
-  };
-  pick.appendChild(alt);
-  const disc = document.createElement("p");
-  disc.className = "disc";
-  disc.textContent = "الأونلاين بيبعت كلامك لخدمة مجانية على النت (Pollinations) عشان تجيب الرد. الأوفلاين مابيبعتش أي حاجة.";
-  pick.appendChild(disc);
-  refreshComposer();
-}
-
-function progress(frac, label) {
-  const pct = Math.max(0, Math.min(100, Math.round(frac * 100)));
-  const p = $("#prog"), t = $("#pct"), m = $("#mb");
-  if (p) p.style.width = pct + "%";
-  if (t) t.textContent = pct + "%";
-  if (m && label) m.textContent = label;
-}
-
-/* ---------- resumable download (OPFS + HTTP Range) ---------- */
-let wakeLock = null;
-async function keepAwake(on) {
   try {
-    if (on && "wakeLock" in navigator && !wakeLock) {
-      wakeLock = await navigator.wakeLock.request("screen");
-      wakeLock.addEventListener("release", () => { wakeLock = null; });
-    } else if (!on && wakeLock) { await wakeLock.release(); wakeLock = null; }
-  } catch {}
+    if (online) {
+      let attempt = 0;
+      for (;;) {
+        try { await streamOnline(onlineMessages(text, quote), onDelta); break; }
+        catch (e) {
+          attempt++;
+          if (out) break;                                  // keep what we already streamed
+          if (attempt > 8) throw e;
+          const w = e && e.wait ? Math.min(e.wait + 1, 46) : Math.min(6 * attempt, 30);
+          wait.textContent = `بيفكر… (${Math.round(w)} ث)`;
+          await sleep(w * 1000);
+          wait.textContent = "بيفكر…";
+        }
+      }
+    } else if (looksFactual(text)) {
+      await sleep(220);
+      typing.remove();
+      out = NO_LOOKUP;
+      txt.textContent = out;
+    } else if (modelReady) {
+      await wllama.createChatCompletion({
+        messages: localMessages(text), temperature: 0.5, top_k: 40, top_p: 0.9, max_tokens: 180,
+        stream: true,
+        onData: (ch) => {
+          const d = ch.choices && ch.choices[0] && ch.choices[0].delta ? ch.choices[0].delta.content : "";
+          if (d) onDelta(d);
+        },
+      });
+    } else {
+      out = "الموديل مش متنزّل. نزّله من إعدادات الأوفلاين الأول.";
+      typing.remove(); txt.textContent = out;
+    }
+  } catch (e) {
+    typing.remove();
+    if (!out) out = "مش قادر أوصل دلوقتي. جرّب تاني بعد شوية.";
+  }
+
+  wait.remove();
+  history[aiIndex] = { role: "assistant", content: plain(out).trim() };
+  save("hist", history);
+  busy = false; setDot(online || modelReady ? "on" : "");
+  setStat(online ? "" : "");
+  refreshComposer();
+  render();
 }
+
+/* ---------- send ---------- */
+async function submit() {
+  const text = el.input.value.trim();
+  if (!text || !canSend()) return;
+
+  if (editIndex !== null) {
+    history = history.slice(0, editIndex);
+    history.push({ role: "user", content: text });
+    save("hist", history);
+    const idx = editIndex;
+    editIndex = null; el.editbar.classList.remove("show");
+    el.input.value = ""; el.input.dispatchEvent(new Event("input"));
+    render();
+    await generate(text, history[idx] && history[idx].quote);
+    return;
+  }
+
+  const quote = replyTo ? replyTo.text : null;
+  cancelReply();
+  history.push({ role: "user", content: text, quote });
+  save("hist", history);
+  el.input.value = ""; el.input.dispatchEvent(new Event("input"));
+  render();
+  await generate(text, quote);
+}
+
+/* ---------- offline model ---------- */
 function modelFileName(url) {
   let h = 0;
   for (let i = 0; i < url.length; i++) h = (h * 31 + url.charCodeAt(i)) | 0;
@@ -149,18 +388,19 @@ function modelFileName(url) {
 async function dropModelFiles() {
   try {
     const root = await navigator.storage.getDirectory();
-    for await (const [name, handle] of root.entries()) {
-      if (name.endsWith(".gguf")) await root.removeEntry(name).catch(() => {});
-    }
+    for await (const [name, handle] of root.entries()) if (name.endsWith(".gguf")) await root.removeEntry(name).catch(() => {});
+  } catch {}
+}
+async function keepAwake(on) {
+  try {
+    if (on && "wakeLock" in navigator) { window._wl = await navigator.wakeLock.request("screen"); }
+    else if (!on && window._wl) { await window._wl.release(); window._wl = null; }
   } catch {}
 }
 async function resumableDownload(url, onProgress) {
   const root = await navigator.storage.getDirectory();
   const fh = await root.getFileHandle(modelFileName(url), { create: true });
-  const wipe = async () => {
-    const w = await fh.createWritable({ keepExistingData: true });
-    await w.truncate(0); await w.close();
-  };
+  const wipe = async () => { const w = await fh.createWritable({ keepExistingData: true }); await w.truncate(0); await w.close(); };
   const get = (from) => fetch(url, { headers: from ? { Range: `bytes=${from}-` } : {} });
 
   let have = (await fh.getFile()).size;
@@ -176,11 +416,8 @@ async function resumableDownload(url, onProgress) {
   const w = await fh.createWritable({ keepExistingData: true });
   await w.seek(have);
   const reader = res.body.getReader();
-  let got = have;
-  let last = Date.now();
-  const watchdog = setInterval(() => {
-    if (Date.now() - last > 45000) { try { reader.cancel(); } catch {} }
-  }, 5000);
+  let got = have, last = Date.now();
+  const watchdog = setInterval(() => { if (Date.now() - last > 45000) { try { reader.cancel(); } catch {} } }, 5000);
   try {
     for (;;) {
       const { done, value } = await reader.read();
@@ -191,14 +428,39 @@ async function resumableDownload(url, onProgress) {
       onProgress(total ? got / total : 0, got, total);
     }
   } finally { clearInterval(watchdog); await w.close().catch(() => {}); }
-  if (total && got !== total) throw new Error("التنزيل وقف قبل الآخر، جرّب تاني وهيكمل من مكانه");
+  if (total && got !== total) throw new Error("التنزيل وقف قبل الآخر");
   return fh.getFile();
 }
 
-/* ---------- load local model ---------- */
+function showSetup() {
+  const tpl = document.getElementById("tpl-setup").content.cloneNode(true);
+  el.thread.innerHTML = "";
+  el.thread.appendChild(tpl);
+  const pick = $("#pick"), note = $("#note");
+  const btn = document.createElement("button");
+  btn.className = "btn";
+  btn.textContent = "نزّل الموديل " + CPU_MODEL.size;
+  pick.appendChild(btn);
+  note.textContent = "مرة واحدة بس، وبعدها يشتغل من غير نت. بيجاوب لما يكون متأكد، وبيقول مش عارف بدل ما يخترع.";
+  btn.onclick = () => loadModel(btn, note);
+
+  const disc = document.createElement("p");
+  disc.className = "disc";
+  disc.textContent = "لو اخترت أونلاين، كلامك بيتبعت لخدمة مجانية على النت (Pollinations) عشان تجيب الرد. الأوفلاين مابيبعثش أي حاجة.";
+  pick.appendChild(disc);
+  refreshComposer();
+}
+
+function progress(frac, label) {
+  const pct = Math.max(0, Math.min(100, Math.round(frac * 100)));
+  const p = $("#prog"), t = $("#pct"), m = $("#mb");
+  if (p) p.style.width = pct + "%";
+  if (t) t.textContent = pct + "%";
+  if (m && label) m.textContent = label;
+}
+
 async function loadModel(btn, note) {
-  btn.disabled = true;
-  btn.textContent = "بنزّل…";
+  btn.disabled = true; btn.textContent = "بنزّل…";
   keepAwake(true);
   try {
     const mod = await import(WLLAMA_URL);
@@ -206,189 +468,59 @@ async function loadModel(btn, note) {
     let blob = null;
     for (let attempt = 1; !blob; attempt++) {
       try {
-        blob = await resumableDownload(CPU_URL, (frac, got, total) =>
-          progress(frac, `${Math.round(got / 1048576)} / ${Math.round(total / 1048576)} ميجا`));
+        blob = await resumableDownload(CPU_URL, (f, got, total) =>
+          progress(f, `${Math.round(got / 1048576)} / ${Math.round(total / 1048576)} ميجا`));
       } catch (e) {
-        if (attempt >= 4) throw e;                       // resumes from the stored byte on each retry
+        if (attempt >= 4) throw e;
         if (note) note.textContent = "النت قطع، بنكمل من مكان ما وقف…";
-        await new Promise((r) => setTimeout(r, 2000));
+        await sleep(2000);
       }
     }
-    try {
-      await wllama.loadModel([blob], { n_ctx: 1536 });
-    } catch (e) { await dropModelFiles(); throw e; }
-    modelReady = true;
-    store.set("loaded", true);
-    keepAwake(false);
-    ready();
+    try { await wllama.loadModel([blob], { n_ctx: 1536 }); }
+    catch (e) { await dropModelFiles(); throw e; }
+    modelReady = true; save("loaded", true); keepAwake(false);
+    render(); refreshComposer();
   } catch (e) {
     keepAwake(false);
-    btn.disabled = false;
-    btn.textContent = "حاول تاني";
+    btn.disabled = false; btn.textContent = "حاول تاني";
     if (note) note.textContent = "حصلت مشكلة: " + (e && e.message ? e.message : String(e));
     setDot("");
   }
 }
 
-function ready() {
-  el.thread.innerHTML = "";
-  renderHistory();
-  if (!history.length) hello();
-  refreshComposer();
-  el.input.focus();
-}
-
-function hello() {
-  const d = document.createElement("div");
-  d.id = "hello";
-  d.innerHTML = `<h2>أهلاً. أنا شات.</h2>
-    <p>${online ? "على النت، أقدر أسأل وأجاوب." : "من غير نت، أقدر أساعدك في الكتابة والصياغة."}</p>
-    <div class="chips">
-      <button class="chip">اكتب لي رسالة قصيرة لصاحبي</button>
-      <button class="chip">صيغ لي كلام بأدب لصاحب المحل</button>
-      <button class="chip">لخص لي كلام في سطرين</button>
-    </div>`;
-  d.querySelectorAll(".chip").forEach((c) => (c.onclick = () => {
-    el.input.value = c.textContent;
-    el.input.dispatchEvent(new Event("input"));
-    el.input.focus();
-  }));
-  el.thread.appendChild(d);
-}
-
-/* ---------- the light check: no facts offline ---------- */
-function looksFactual(t) {
-  const s = t.trim();
-  const asks = /[؟?]\s*$/.test(s) || /^(ايه|إيه|يعني ايه|يعني إيه|مين|امتى|إمتى|فين|كام|ليه|ازاي|إزاي|هل|امتى)\b/.test(s);
-  const writing = /(اكتب|اكتبلي|صيغ|صيغلي|رتب|لخص|ترجم|عدل|حول|اقترح|عايز رسالة|قول لي ازاي اكتب)/.test(s);
-  return asks && !writing;
-}
-
-/* ---------- generation ---------- */
-function localMessages(userText) {
-  const msgs = [{ role: "system", content: SYSTEM_OFFLINE }];
-  for (const m of history.slice(-4)) msgs.push({ role: m.role === "user" ? "user" : "assistant", content: m.content });
-  msgs.push({ role: "user", content: userText });
-  return msgs;
-}
-function onlineMessages(userText) {
-  const msgs = [{ role: "system", content: SYSTEM_ONLINE }];
-  for (const m of history.slice(-8)) msgs.push({ role: m.role === "user" ? "user" : "assistant", content: m.content });
-  msgs.push({ role: "user", content: userText });
-  return msgs;
-}
-
-async function ask(text) {
-  if (busy || !(online || modelReady)) return;
-  const h = document.getElementById("hello");
-  if (h) h.remove();
-  history.push({ role: "user", content: text });
-  store.set("hist", history);
-  addRow("user", text);
-
-  const bubble = addRow("ai", "");
-  const cursor = document.createElement("span");
-  cursor.className = "cursor";
-  bubble.appendChild(cursor);
-  setBusy(true);
-
-  let out = "";
-  const paint = (t) => { bubble.textContent = plain(t); bubble.appendChild(cursor); scrollDown(); };
-
-  try {
-    if (online) {
-      const res = await fetch(ONLINE_URL, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ model: "openai", messages: onlineMessages(text), max_tokens: 500, temperature: 0.5 }),
-      });
-      if (res.status === 402) {
-        let wait = 45;
-        try {
-          const j = await res.json();
-          const m = (j && j.error && j.error.message) || "";
-          const mm = m.match(/after (\d+)s/);
-          if (mm) wait = parseInt(mm[1], 10);
-        } catch {}
-        throw new Error("الخدمة المجانية بتسمح برد واحد كل 45 ثانية. استنى " + wait + " ثانية وجرّب تاني.");
-      }
-      if (!res.ok) throw new Error("النت رجّع خطأ " + res.status);
-      const d = await res.json();
-      out = (d.choices && d.choices[0] && d.choices[0].message && d.choices[0].message.content) || "";
-      paint(out);
-      setStat("نت");
-    } else if (looksFactual(text)) {
-      out = NO_LOOKUP;
-      paint(out);
-    } else {
-      const t0 = performance.now();
-      let usage = null;
-      await wllama.createChatCompletion({
-        messages: localMessages(text), temperature: 0.5, top_k: 40, top_p: 0.9, max_tokens: 180,
-        stream: true,
-        onData: (ch) => {
-          const d = ch.choices && ch.choices[0] && ch.choices[0].delta ? ch.choices[0].delta.content : "";
-          if (d) {
-            out += d;
-            paint(out.replace(/<\/think>/g, "").replace(/^\s*think\s*/i, "").trim());
-          }
-          if (ch.usage) usage = ch.usage;
-        },
-      });
-      const secs = (performance.now() - t0) / 1000;
-      let tok = usage && usage.completion_tokens ? usage.completion_tokens : 0;
-      const exact = tok > 0;
-      if (!exact) tok = Math.max(1, Math.round(out.length / 3.2));
-      setStat((exact ? "" : "~") + (tok / secs).toFixed(1) + " توكن/ث");
-    }
-  } catch (e) {
-    out = (out ? out + "\n\n" : "") + "حصلت مشكلة: " + (e && e.message ? e.message : String(e));
-  }
-
-  bubble.textContent = plain(out.trim());
-  history.push({ role: "assistant", content: out.trim() });
-  store.set("hist", history);
-  scrollDown();
-  setBusy(false);
-}
-
-/* ---------- input ---------- */
+/* ---------- wiring ---------- */
 el.input.addEventListener("input", () => {
   el.input.style.height = "auto";
-  el.input.style.height = Math.min(132, el.input.scrollHeight) + "px";
+  el.input.style.height = Math.min(140, el.input.scrollHeight) + "px";
   refreshComposer();
 });
 el.input.addEventListener("keydown", (e) => {
   if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); submit(); }
 });
 el.send.addEventListener("click", submit);
-function submit() {
-  const t = el.input.value.trim();
-  if (!t || !canSend()) return;
-  el.input.value = "";
-  el.input.style.height = "auto";
-  el.send.disabled = true;
-  ask(t);
-}
+$("#replycancel").onclick = cancelReply;
+$("#editcancel").onclick = cancelEdit;
+el.segOn.onclick = () => { online = true; save("online", true); if (!history.length) render(); refreshComposer(); };
+el.segOff.onclick = () => {
+  online = false; save("online", false);
+  if (!modelReady) showSetup(); else if (!history.length) render();
+  refreshComposer();
+};
 
 /* ---------- boot ---------- */
 (async () => {
-  mountPill();
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("./sw.js").catch(() => {});
-  if (online) {
-    renderHistory();
-    if (!history.length) hello();
-    refreshComposer();
-    return;
+  if (store("loaded", false)) {
+    try {
+      const mod = await import(WLLAMA_URL);
+      wllama = new mod.Wllama({ default: WLLAMA_WASM }, { allowOffline: true, parallelDownloads: 4 });
+      const root = await navigator.storage.getDirectory();
+      const fh = await root.getFileHandle(modelFileName(CPU_URL));
+      const blob = await fh.getFile();
+      await wllama.loadModel([blob], { n_ctx: 1536 });
+      modelReady = true;
+    } catch { save("loaded", false); }
   }
-  if (store.get("loaded", false)) {
-    el.thread.innerHTML = "";
-    const fake = document.createElement("button");
-    fake.className = "btn";
-    fake.textContent = "بجهّز الموديل…";
-    el.thread.appendChild(fake);
-    await loadModel(fake, null);
-    return;
-  }
-  showSetup();
+  render();
+  refreshComposer();
 })();
