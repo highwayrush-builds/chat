@@ -10,13 +10,13 @@ const CPU_URL = new URLSearchParams(location.search).get("murl") ||
 // Add or reorder here — the app tries them in order and falls through on a limit or an error.
 const WORKER_URL = "https://chat-proxy.youyouigm12345.workers.dev/";
 const MODELS = [
-  { id: "groq-120b",    label: "جي بي تي ١٢٠",  hint: "openai/gpt-oss-120b · Groq" },
-  { id: "groq-20b",     label: "جي بي تي ٢٠",   hint: "openai/gpt-oss-20b · Groq" },
-  { id: "groq-qwen",    label: "كوين",           hint: "qwen/qwen3.8-27b · Groq" },
-  { id: "cf-120b",      label: "كلودفلير ١٢٠",  hint: "@cf/openai/gpt-oss-120b" },
-  { id: "cf-llama",     label: "لاما ٧٠",        hint: "@cf/meta/llama-3.3-70b-instruct-fp8-fast" },
-  { id: "cf-qwen",      label: "كوين CF",        hint: "@cf/qwen/qwen3.8-27b" },
-  { id: "pollinations", label: "بوليناشنز",      hint: "openai-fast · Pollinations" },
+  { id: "cf-120b",      label: "جي بي تي ١٢٠ (كلودفلير)", hint: "@cf/openai/gpt-oss-120b", note: "أنضف إجابة في التلاتة، وأبطأ شوية" },
+  { id: "groq-120b",    label: "جي بي تي ١٢٠",            hint: "openai/gpt-oss-120b", note: "أسرع واحد، ونفس الجودة تقريبًا" },
+  { id: "groq-20b",     label: "جي بي تي ٢٠",             hint: "openai/gpt-oss-20b", note: "أصغر وأسرع، إجاباته صح" },
+  { id: "groq-qwen",    label: "كوين ٢٧",                  hint: "qwen/qwen3.8-27b", note: "حلو بس بيسرّب كلمة إنجليزي" },
+  { id: "cf-qwen",      label: "كوين ٢٧ (كلودفلير)",       hint: "@cf/qwen/qwen3.8-27b", note: "بطيء جدًا، لحد ١٩ ثانية" },
+  { id: "cf-llama",     label: "لاما ٧٠",                  hint: "@cf/meta/llama-3.3-70b-instruct-fp8-fast", note: "غلط في المعلومة" },
+  { id: "pollinations", label: "بوليناشنز",                hint: "openai-fast · Pollinations", note: "بيقع على جي بي تي ١٢٠ دلوقتي" },
 ];
 const PROVIDERS = [
   {
@@ -72,8 +72,8 @@ let wllama = null, modelReady = false, busy = false;
 let history = store("hist", []);
 let online = store("online", false);
 let replyTo = null;      // {index, text}
-let modelId = store("model", "groq-120b");
-if (!MODELS.some((m) => m.id === modelId)) modelId = "groq-120b";
+let modelId = store("model", "cf-120b");
+if (!MODELS.some((m) => m.id === modelId)) modelId = "cf-120b";
 let editIndex = null;    // index being edited
 
 function store(k, d) { try { const v = localStorage.getItem("chat." + k); return v ? JSON.parse(v) : d; } catch { return d; } }
@@ -174,26 +174,58 @@ function personaSample() {
   return p.sample || "";
 }
 
+function modelLabel(id) {
+  const m = MODELS.find((x) => x.id === id);
+  return m ? m.label : id;
+}
+
 function paintModels() {
-  const box = document.getElementById("models");
-  if (!box) return;
-  box.innerHTML = "";
+  const btn = document.getElementById("modelbtn");
+  const name = document.getElementById("modelname");
+  if (name) name.textContent = modelLabel(modelId);
+  if (btn) btn.title = (MODELS.find((m) => m.id === modelId) || {}).hint || "";
+  const list = document.getElementById("msheetlist");
+  if (!list) return;
+  list.innerHTML = "";
   MODELS.forEach((m) => {
     const b = document.createElement("button");
-    b.className = "chip";
+    b.className = "mrow";
     b.type = "button";
-    b.textContent = m.label;
-    b.title = m.hint;
     b.setAttribute("aria-pressed", String(m.id === modelId));
+    const t = document.createElement("span");
+    t.className = "t";
+    const n = document.createElement("span");
+    n.className = "n";
+    n.textContent = m.label;
+    const id = document.createElement("span");
+    id.className = "id";
+    id.textContent = m.hint + (m.note ? " · " + m.note : "");
+    t.appendChild(n); t.appendChild(id);
+    const tick = document.createElement("span");
+    tick.className = "tick";
+    tick.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="width:16px;height:16px"><path d="M20 6L9 17l-5-5"/></svg>';
+    b.appendChild(t); b.appendChild(tick);
     b.onclick = () => {
+      closeModelSheet();
       if (m.id === modelId) return;
       modelId = m.id; save("model", modelId);
       history.push({ role: "note", content: "اتحوّلت لموديل: " + m.label });
       save("hist", history);
       paintModels(); render(); refreshComposer();
     };
-    box.appendChild(b);
+    list.appendChild(b);
   });
+}
+
+function openModelSheet() {
+  const sh = document.getElementById("msheet");
+  if (!sh) return;
+  paintModels();
+  sh.classList.add("show");
+}
+function closeModelSheet() {
+  const sh = document.getElementById("msheet");
+  if (sh) sh.classList.remove("show");
 }
 
 /* ---------- settings panel ---------- */
@@ -772,6 +804,10 @@ el.input.addEventListener("input", () => {
 el.input.addEventListener("keydown", (e) => {
   if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); submit(); }
 });
+const mb = document.getElementById("modelbtn");
+if (mb) mb.onclick = openModelSheet;
+const msh = document.getElementById("msheet");
+if (msh) msh.addEventListener("click", (e) => { if (e.target === msh) closeModelSheet(); });
 el.send.addEventListener("click", submit);
 $("#replycancel").onclick = cancelReply;
 $("#editcancel").onclick = cancelEdit;
