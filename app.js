@@ -12,12 +12,13 @@ const PROVIDERS = [
   {
     id: "pollinations",
     url: "https://text.pollinations.ai/openai",
-    body: (messages) => ({ model: "openai", messages, max_tokens: 700, temperature: 0.5, stream: true }),
+    body: (messages) => ({ model: "openai", messages, max_tokens: 220, temperature: 0.5, stream: true }),
   },
 ];
 
 const SYSTEM_ONLINE = [
-  "انت مساعد مصري على تليفون المستخدم. اتكلم مصري بسيط وقصير. اكتب عربي بس، وماتكتبش أي كلمة إنجليزية.",
+  "انت مساعد مصري على تليفون المستخدم. اتكلم مصري بسيط. اكتب عربي بس، وماتكتبش أي كلمة إنجليزية.",
+  "خليك قصير: أقصى رد ٣ جمل إلا لو طلب تفصيل.",
   "لو طلب منك تكتب رسالة، اكتب الرسالة بس، جاهزة للنسخ، من غير أي مقدمة ولا تعليق ولا شرح.",
   "مثال 1:",
   "المستخدم: اكتب رسالة لصاحبي أقوله هتأخر",
