@@ -12,7 +12,7 @@ const PROVIDERS = [
   {
     id: "pollinations",
     url: "https://text.pollinations.ai/openai",
-    body: (messages) => ({ model: "openai", messages, max_tokens: 220, temperature: 0.5, stream: true }),
+    body: (messages) => ({ model: "openai", messages, max_tokens: 220, temperature: 0.85, stream: true }),
   },
 ];
 
@@ -69,7 +69,7 @@ function plain(t) {
 function setDot(s) { el.dot.className = s || ""; }
 function setStat(t) { el.stat.textContent = t || ""; }
 function scrollDown() { el.main.scrollTop = el.main.scrollHeight; }
-function canSend() { return !busy && el.input.value.trim() && (online || modelReady); }
+function canSend() { return !!el.input.value.trim() && (online || modelReady); }
 function refreshComposer() {
   el.send.disabled = !canSend();
   el.segOn.setAttribute("aria-pressed", String(online));
@@ -262,6 +262,12 @@ function bubbleEl(m, i) {
   t.textContent = plain(m.content);
   b.appendChild(t);
   wrap.appendChild(b);
+  if (m.q) {
+    const chip = document.createElement("div");
+    chip.className = "queued";
+    chip.textContent = "في الطابور";
+    wrap.appendChild(chip);
+  }
 
   const acts = document.createElement("div");
   acts.className = "acts";
@@ -466,9 +472,7 @@ async function generate(text, quote, useOnline) {
           if (out) break;                                  // keep what we already streamed
           if (attempt > 8) throw e;
           const w = e && e.wait ? Math.min(e.wait + 1, 46) : Math.min(6 * attempt, 30);
-          wait.textContent = `بيفكر… (${Math.round(w)} ث)`;
-          await sleep(w * 1000);
-          wait.textContent = "بيفكر…";
+          await countdown(wait, w);
         }
       }
     } else if (looksFactual(text)) {
@@ -478,7 +482,7 @@ async function generate(text, quote, useOnline) {
       txt.textContent = out;
     } else if (modelReady) {
       await wllama.createChatCompletion({
-        messages: localMessages(text), temperature: 0.5, top_k: 40, top_p: 0.9, max_tokens: 180,
+        messages: localMessages(text), temperature: 0.7, top_k: 40, top_p: 0.9, max_tokens: 180,
         stream: true,
         onData: (ch) => {
           const d = ch.choices && ch.choices[0] && ch.choices[0].delta ? ch.choices[0].delta.content : "";
@@ -501,14 +505,50 @@ async function generate(text, quote, useOnline) {
   setStat(online ? "" : "");
   refreshComposer();
   render();
+  drainQueue();
+}
+
+/* ---------- queue + countdown ---------- */
+const queue = [];
+async function countdown(node, seconds) {
+  let left = Math.max(1, Math.round(seconds));
+  node.classList.add("count");
+  while (left > 0) {
+    node.textContent = "الخدمة مشغولة… فاضل " + left + " ث";
+    await sleep(1000);
+    left--;
+  }
+  node.classList.remove("count");
+  node.textContent = "بيفكر…";
+}
+async function drainQueue() {
+  if (inFlight || !queue.length) return;
+  const i = queue.shift();
+  const m = history[i];
+  if (!m) { drainQueue(); return; }
+  delete m.q; save("hist", history); render();
+  inFlight = true;
+  try { await generate(m.content, m.quote, online); } finally { inFlight = false; }
+  drainQueue();
 }
 
 /* ---------- send ---------- */
 let inFlight = false;
 async function submit() {
   const text = el.input.value.trim();
-  if (!text || !canSend() || inFlight) return;
+  if (!text || !canSend()) return;
   const useOnline = online;
+
+  if (inFlight) {
+    const q = replyTo ? replyTo.text : null;
+    cancelReply();
+    history.push({ role: "user", content: text, quote: q, q: 1 });
+    queue.push(history.length - 1);
+    save("hist", history);
+    el.input.value = ""; el.input.dispatchEvent(new Event("input"));
+    render();
+    return;
+  }
 
   if (editIndex !== null) {
     history = history.slice(0, editIndex);
