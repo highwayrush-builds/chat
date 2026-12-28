@@ -37,6 +37,7 @@ let online = store.get("online", false);
 
 /* ---------- ui ---------- */
 function setDot(state) { el.dot.className = state || ""; }
+function setStat(t) { el.stat.textContent = t || ""; }
 function scrollDown() { el.main.scrollTop = el.main.scrollHeight; }
 function canSend() { return !busy && el.input.value.trim() && (online || modelReady); }
 function refreshComposer() {
